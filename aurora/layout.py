@@ -22,24 +22,29 @@ FAN_RING_RADIUS = 17.0   # mm, RX hub LED ring
 PUMP_LED_COUNT = 20
 PUMP_RING_RADIUS = 26.0  # mm, TITAN cap ring
 
-# Dual-chamber cube (Corsair FRAME-style, per Blake's rig photos 2026-07-10):
-# main chamber only — the PSU chamber has no LEDs. Wraparound glass on the
-# front; mesh side wall; TITAN 360 radiator in the roof; 3 fans flat on the
-# floor deck; 3 fans in a vertical column on the mesh side wall.
+# Dual-chamber cube (Corsair FRAME-style, owner's rig photos + orientation
+# notes, 2026-07-10). Viewed through the long glass face:
+#   x = short horizontal (glass at x+, motherboard wall at x0)
+#   y = height
+#   z = long horizontal (RIGHT short end at z+)
+# Roof radiator and floor-deck fan rows sit over the MAIN chamber — the
+# front two-thirds of the length nearest the right end (the back third,
+# low z, is the PSU chamber). The third triplet is a vertical column on
+# the RIGHT SHORT END face, facing outward. No fans on the long back wall.
 CASE = {"w": 300.0, "h": 500.0, "d": 520.0}
 
 # Mounting slots: name -> (position, normal) in case space
 SLOTS = {
-    "top-1":  ((150.0, 480.0, 150.0), (0.0, -1.0, 0.0)),   # rad, rear-most
-    "top-2":  ((150.0, 480.0, 275.0), (0.0, -1.0, 0.0)),
-    "top-3":  ((150.0, 480.0, 400.0), (0.0, -1.0, 0.0)),   # rad, front-most
-    "deck-1": ((150.0, 25.0, 150.0),  (0.0, 1.0, 0.0)),    # floor, rear-most
-    "deck-2": ((150.0, 25.0, 275.0),  (0.0, 1.0, 0.0)),
-    "deck-3": ((150.0, 25.0, 400.0),  (0.0, 1.0, 0.0)),    # floor, front-most
-    "wall-1": ((275.0, 130.0, 275.0), (-1.0, 0.0, 0.0)),   # side column, low
-    "wall-2": ((275.0, 255.0, 275.0), (-1.0, 0.0, 0.0)),
-    "wall-3": ((275.0, 380.0, 275.0), (-1.0, 0.0, 0.0)),   # side column, high
-    "pump":   ((55.0, 320.0, 290.0),  (1.0, 0.0, 0.0)),    # CPU block on the board
+    "top-1":  ((150.0, 480.0, 235.0), (0.0, -1.0, 0.0)),   # rad, inner-most
+    "top-2":  ((150.0, 480.0, 360.0), (0.0, -1.0, 0.0)),
+    "top-3":  ((150.0, 480.0, 485.0), (0.0, -1.0, 0.0)),   # rad, right-most
+    "deck-1": ((150.0, 25.0, 235.0),  (0.0, 1.0, 0.0)),    # floor, inner-most
+    "deck-2": ((150.0, 25.0, 360.0),  (0.0, 1.0, 0.0)),
+    "deck-3": ((150.0, 25.0, 485.0),  (0.0, 1.0, 0.0)),    # floor, right-most
+    "wall-1": ((150.0, 130.0, 495.0), (0.0, 0.0, 1.0)),    # right-end column, low
+    "wall-2": ((150.0, 255.0, 495.0), (0.0, 0.0, 1.0)),
+    "wall-3": ((150.0, 380.0, 495.0), (0.0, 0.0, 1.0)),    # right-end column, high
+    "pump":   ((55.0, 320.0, 330.0),  (1.0, 0.0, 0.0)),    # CPU block on the board
 }
 
 # LINK hub port-order guess: rad fans ship pre-chained to the TITAN, so the
