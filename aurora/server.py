@@ -138,9 +138,14 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 def main():
+    import os
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    uvicorn.run(app, host="127.0.0.1", port=8321, log_level="warning")
+    # AURORA_HOST=<tailscale/LAN ip> lets other devices drive the wall while
+    # this box sits console-attached. Default stays loopback-only.
+    host = os.environ.get("AURORA_HOST", "127.0.0.1")
+    port = int(os.environ.get("AURORA_PORT", "8321"))
+    uvicorn.run(app, host=host, port=port, log_level="warning")
 
 
 if __name__ == "__main__":

@@ -14,10 +14,18 @@ whole wall.
 ## Run
 
 ```powershell
-cd projects\active\aurora
+cd aurora
 pip install -r requirements.txt
 python -m aurora.server
 # open http://127.0.0.1:8321
+```
+
+Set `AURORA_HOST` (and optionally `AURORA_PORT`) to bind another
+interface — e.g. a Tailscale IP so other devices can drive the wall
+while the host sits at its console:
+
+```powershell
+$env:AURORA_HOST = "100.x.y.z"; python -m aurora.server
 ```
 
 ## Hardware requirements

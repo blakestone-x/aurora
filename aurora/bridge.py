@@ -33,7 +33,6 @@ class Bridge:
         self._led_ids: list[int] = []
         self._have_control = False
         self._consec_failures = 0
-        self._failed_connects = 0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -110,6 +109,7 @@ class Bridge:
         self._state = "disconnected"
         self._device_id = None
         self._led_ids = []
+        self._teardown_sdk()
 
     def _on_session_state(self, evt):
         s = str(evt.state)
@@ -130,8 +130,12 @@ class Bridge:
 
     def _try_connect(self):
         try:
-            if self._sdk is None:
-                self._sdk = CueSdk()
+            # Always start from a fresh client: iCUESDK.x64's internal
+            # retry loop dies with STATUS_ILLEGAL_INSTRUCTION (0xC000001D)
+            # ~20s after a connect that never lands, taking the whole
+            # process with it. Never reuse (or leave running) a client
+            # whose connect window expired.
+            self._sdk = CueSdk()
             self._state = "connecting"
             self._sdk.connect(self._on_session_state)
             deadline = time.time() + 8
@@ -140,21 +144,24 @@ class Bridge:
                     return
             if self._state == "connected":
                 log.info("SDK connected")
-                self._failed_connects = 0
                 self._enumerate()
             elif self._state == "connecting":
                 # only demote if the callback hasn't flipped us meanwhile
                 self._state = "disconnected"
-                self._failed_connects += 1
         except Exception as e:
             log.warning("connect failed: %s", e)
             self._state = "disconnected"
-            self._failed_connects += 1
-        # A CueSdk whose connect() went stale can stop firing callbacks
-        # entirely; after a few dead cycles start over with a fresh client.
-        if self._failed_connects >= 3:
-            self._sdk = None
-            self._failed_connects = 0
+        if self._state != "connected":
+            self._teardown_sdk()
+
+    def _teardown_sdk(self):
+        """Stop the native client's internal retry loop dead."""
+        sdk, self._sdk = self._sdk, None
+        if sdk is not None:
+            try:
+                sdk.disconnect()
+            except Exception:
+                pass
 
     def _enumerate(self):
         try:
