@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aurora — fan wall</title>
+<link rel="stylesheet" href="/static/style.css">
+<script type="importmap">
+{ "imports": { "three": "/static/vendor/three.module.js",
+               "three/addons/controls/OrbitControls.js": "/static/vendor/OrbitControls.js" } }
+</script>
+</head>
+<body>
+<div id="shell">
+  <header id="topbar">
+    <span id="brand">AURORA</span>
+    <span id="conn" class="mono">connecting…</span>
+    <span id="hw" class="mono"></span>
+  </header>
+
+  <main id="viewport"><canvas id="scene"></canvas>
+    <div id="overlay-tag"></div>
+    <div id="hint">drag to orbit · scroll to zoom · click a fan to select + identify</div>
+  </main>
+
+  <aside id="rail">
+    <section>
+      <h2>Effects</h2>
+      <div id="effects"></div>
+    </section>
+    <section>
+      <h2>Parameters</h2>
+      <div id="params"><p class="dim">no adjustable parameters</p></div>
+    </section>
+    <section>
+      <h2>Image / GIF</h2>
+      <label id="drop" for="file">drop or click — projected across the wall</label>
+      <input type="file" id="file" accept="image/*" hidden>
+    </section>
+    <section>
+      <h2>Selected unit</h2>
+      <div id="unit"><p class="dim">click a fan in the viewport</p></div>
+    </section>
+    <section>
+      <h2>Calibration</h2>
+      <button id="sweep-btn">sweep all units (3s each)</button>
+      <p class="dim">watch the case: each unit lights white in chain order;
+      the viewport tags which unit is live.</p>
+    </section>
+  </aside>
+</div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>
