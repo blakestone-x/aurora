@@ -3,52 +3,128 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Aurora — fan wall</title>
+<title>AURORA — LINK wall console</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5' fill='none' stroke='%2355e6c8' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/style.css">
 <script type="importmap">
-{ "imports": { "three": "/static/vendor/three.module.js",
-               "three/addons/controls/OrbitControls.js": "/static/vendor/OrbitControls.js" } }
+{ "imports": {
+    "three": "/static/vendor/three.module.js",
+    "three/addons/": "/static/vendor/addons/" } }
 </script>
 </head>
 <body>
 <div id="shell">
-  <header id="topbar">
-    <span id="brand">AURORA</span>
-    <span id="conn" class="mono">connecting…</span>
-    <span id="hw" class="mono"></span>
+
+  <header id="statusbar">
+    <div class="sb-group">
+      <span id="brand">AURORA</span>
+      <span class="sb-sep" aria-hidden="true"></span>
+      <span id="hw-dot" class="dot" aria-hidden="true"></span>
+      <span id="hw-label" class="mono">CONNECTING</span>
+      <span id="hw-detail" class="mono dim"></span>
+      <span id="ws-banner" class="mono" role="status" hidden>STREAM RECONNECTING…</span>
+    </div>
+    <div class="sb-group mono" id="telemetry" aria-label="Engine telemetry">
+      <span class="tele"><span class="tk">FPS</span><span class="tv" id="t-fps">—</span></span>
+      <span class="tele"><span class="tk">FRAME</span><span class="tv" id="t-frame">—</span></span>
+      <span class="tele"><span class="tk">DROP</span><span class="tv" id="t-drop">—</span></span>
+      <span class="tele"><span class="tk">UP</span><span class="tv" id="t-up">—</span></span>
+      <span class="tele"><span class="tk">WS</span><span class="tv" id="t-ws">—</span></span>
+    </div>
   </header>
 
-  <main id="viewport"><canvas id="scene"></canvas>
-    <div id="overlay-tag"></div>
-    <div id="hint">drag to orbit · scroll to zoom · click a fan to select + identify</div>
+  <nav id="tree" aria-label="Lighting units">
+    <h2 class="panel-h">UNITS</h2>
+    <div id="tree-groups"></div>
+  </nav>
+
+  <main id="viewport">
+    <div id="scene-wrap">
+      <canvas id="scene" aria-label="3D digital twin of the case"></canvas>
+      <div id="cam-presets" role="group" aria-label="Camera presets">
+        <button data-view="iso"   class="active">ISO</button>
+        <button data-view="front">FRONT</button>
+        <button data-view="side">SIDE</button>
+        <button data-view="top">TOP</button>
+        <button data-view="deck">DECK</button>
+      </div>
+      <div id="overlay-tag" role="status"></div>
+      <div id="readout" hidden></div>
+      <div id="show-chip" aria-hidden="true" hidden>F exits show mode</div>
+    </div>
+    <div id="bridge" aria-label="Meter bridge">
+      <canvas id="bridge-canvas" role="img" aria-label="Meter bridge — every LED channel, live"></canvas>
+    </div>
+    <div id="hint" aria-hidden="true">drag orbit · scroll zoom · click unit selects + identifies · 1–8 effects · ctrl-K commands · ? shortcuts · F show mode</div>
   </main>
 
-  <aside id="rail">
+  <aside id="inspector" aria-label="Inspector">
     <section>
-      <h2>Effects</h2>
-      <div id="effects"></div>
+      <h2 class="panel-h">EFFECT</h2>
+      <div id="effects" role="group" aria-label="Effects"></div>
     </section>
     <section>
-      <h2>Parameters</h2>
-      <div id="params"><p class="dim">no adjustable parameters</p></div>
+      <h2 class="panel-h">MASTER</h2>
+      <div id="master"></div>
     </section>
     <section>
-      <h2>Image / GIF</h2>
-      <label id="drop" for="file">drop or click — projected across the wall</label>
+      <h2 class="panel-h">PARAMETERS</h2>
+      <div id="params"><p class="dim empty">no adjustable parameters</p></div>
+    </section>
+    <section>
+      <h2 class="panel-h">PRESETS</h2>
+      <div id="preset-save">
+        <input type="text" id="preset-name" maxlength="40" placeholder="name this look"
+               aria-label="Preset name" autocomplete="off" spellcheck="false">
+        <button id="preset-save-btn" class="btn" type="button">SAVE</button>
+      </div>
+      <div id="preset-list"></div>
+    </section>
+    <section>
+      <h2 class="panel-h">IMAGE / GIF</h2>
+      <label id="drop" for="file" tabindex="0">drop or click — projected through the case volume</label>
       <input type="file" id="file" accept="image/*" hidden>
     </section>
     <section>
-      <h2>Selected unit</h2>
-      <div id="unit"><p class="dim">click a fan in the viewport</p></div>
+      <h2 class="panel-h">SELECTED UNIT</h2>
+      <div id="unit"><p class="dim empty">click a unit in the viewport or the tree</p></div>
     </section>
     <section>
-      <h2>Calibration</h2>
-      <button id="sweep-btn">sweep all units (3s each)</button>
-      <p class="dim">watch the case: each unit lights white in chain order;
-      the viewport tags which unit is live.</p>
+      <h2 class="panel-h">CALIBRATION</h2>
+      <button id="sweep-btn" class="btn">RUN SWEEP <span class="dim">3 s / unit</span></button>
+      <p class="dim note">each unit lights white in chain order; the viewport and tree tag which unit is live. identify blinks LED&nbsp;0 red / LED&nbsp;1 green to set ring rotation.</p>
     </section>
   </aside>
+
 </div>
+
+<div id="palette" role="dialog" aria-modal="true" aria-label="Command palette" hidden>
+  <div class="pal-box">
+    <input id="pal-input" type="text" role="combobox" aria-expanded="true"
+           aria-controls="pal-list" aria-autocomplete="list" aria-label="Type a command"
+           placeholder="type a command…" autocomplete="off" spellcheck="false">
+    <ul id="pal-list" role="listbox" aria-label="Commands"></ul>
+  </div>
+</div>
+
+<div id="keys" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" hidden>
+  <div class="keys-box" tabindex="-1">
+    <h2 class="panel-h">KEYBOARD</h2>
+    <dl class="keys-grid">
+      <dt>1–8</dt><dd>select effect (grid order)</dd>
+      <dt>ctrl/⌘ K</dt><dd>command palette</dd>
+      <dt>F</dt><dd>show mode (wallboard)</dd>
+      <dt>esc</dt><dd>close · deselect · exit show mode</dd>
+      <dt>← → ↑ ↓</dt><dd>nudge selected unit rotation ±5°</dd>
+      <dt>?</dt><dd>this overlay</dd>
+      <dt>drag · scroll</dt><dd>orbit · zoom the model</dd>
+    </dl>
+    <p class="dim note">esc closes</p>
+  </div>
+</div>
+
+<div id="toasts" role="status" aria-live="polite"></div>
+
 <script type="module" src="/static/app.js"></script>
 </body>
 </html>

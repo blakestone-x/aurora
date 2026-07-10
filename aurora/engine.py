@@ -1,9 +1,14 @@
 """Render loop: effect -> LED colors -> hardware + preview subscribers."""
 from __future__ import annotations
 
+import ctypes
+import json
 import logging
+import os
+import sys
 import threading
 import time
+from collections import deque
 
 import numpy as np
 
@@ -15,6 +20,36 @@ log = logging.getLogger("aurora.engine")
 
 FPS = 30.0
 RECONCILE_TICKS = int(FPS * 3)   # compare layout ids to hardware every ~3s
+META_INTERVAL = 1.0              # seconds between periodic WS meta messages
+TELEMETRY_WINDOW = 150           # frames (~5s) for rolling fps / frame_ms
+
+# One clock for everything the engine timestamps. On Windows + Python 3.12
+# time.monotonic() is GetTickCount64 (15.6ms resolution) -- useless for
+# frame timing; perf_counter is QueryPerformanceCounter (sub-us).
+_now = time.perf_counter
+
+
+def _fade_seconds() -> float:
+    try:
+        return max(0.0, float(os.environ.get("AURORA_FADE_MS", "400"))) / 1000.0
+    except ValueError:
+        return 0.4
+
+
+def _timer_period(enable: bool):
+    """Raise the Windows timer resolution to 1ms while the loop runs.
+
+    Event.wait() otherwise quantizes to ~15.6ms and a 30 FPS loop
+    lands at ~21 FPS.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        fn = (ctypes.windll.winmm.timeBeginPeriod if enable
+              else ctypes.windll.winmm.timeEndPeriod)
+        fn(1)
+    except Exception:
+        pass
 
 
 class Engine:
@@ -35,27 +70,79 @@ class Engine:
         self._positions = np.array(layout.all_led_positions())
         self._led_ids = layout.all_led_ids()
         self._last_hw_ids: list[int] | None = None
-        self._t0 = time.monotonic()
+        self._t0 = _now()
+        # crossfade: snapshot of the frame on the wall when the effect
+        # switched; blended into the incoming effect over _fade_dur
+        self._fade_dur = _fade_seconds()
+        self._fade_snap: np.ndarray | None = None
+        self._fade_t0 = 0.0
+        self._last_frame: np.ndarray | None = None
+        self._was_pushing = False
+        # master output stage, applied after effect + overlays
+        self._master_brightness = 1.0
+        self._master_gamma = 1.0
+        # telemetry
+        self._frame_ms: deque[float] = deque(maxlen=TELEMETRY_WINDOW)
+        self._frame_stamps: deque[float] = deque(maxlen=TELEMETRY_WINDOW)
+        self._frames_pushed = 0
+        self._frames_dropped = 0
+        self._last_meta_key = None
+        self._last_meta_sent = 0.0
 
     # -- control ------------------------------------------------------------
-    def set_effect(self, name: str, params: dict | None = None) -> bool:
+    def set_effect(self, name: str, params: dict | None = None,
+                   fade: bool = True) -> bool:
         cls = EFFECTS.get(name)
         if not cls:
             return False
         with self._lock:
+            old = self._effect
             if name == "image":
-                self._effect = self._image_panel
-            elif self._effect.name != name:
-                self._effect = cls()
+                new = self._image_panel
+            elif old.name != name:
+                new = cls()
+            else:
+                new = old
             if params:
-                self._effect.set_params(params)
-            if name == "off":
+                new.set_params(params)
+            if new is not old:
+                if fade and self._fade_dur > 0 and self._last_frame is not None:
+                    # freeze what is on the wall right now (also correct
+                    # when switching mid-fade) and blend toward the new
+                    # effect in the render loop -- no pop, no dropped frame
+                    self._fade_snap = self._last_frame.copy()
+                    self._fade_t0 = _now()
+                else:
+                    self._fade_snap = None
+                self._effect = new
+            if name == "off" and self._fade_snap is None:
+                # immediate off (no fade running): hand back to iCUE now;
+                # a fade-out releases from the loop when it completes
                 self.bridge.release()
         return True
 
     def set_params(self, params: dict):
         with self._lock:
             self._effect.set_params(params)
+
+    def set_master(self, brightness=None, gamma=None) -> dict:
+        with self._lock:
+            if brightness is not None:
+                try:
+                    self._master_brightness = min(1.0, max(0.0, float(brightness)))
+                except (TypeError, ValueError):
+                    pass
+            if gamma is not None:
+                try:
+                    self._master_gamma = min(3.0, max(0.5, float(gamma)))
+                except (TypeError, ValueError):
+                    pass
+        return self.master
+
+    @property
+    def master(self) -> dict:
+        return {"brightness": round(self._master_brightness, 4),
+                "gamma": round(self._master_gamma, 4)}
 
     def current(self) -> dict:
         with self._lock:
@@ -77,18 +164,61 @@ class Engine:
     def identify(self, uid: str, seconds: float = 6.0):
         with self._lock:
             self._identify_uid = uid
-            self._identify_until = time.monotonic() + seconds
+            self._identify_until = _now() + seconds
 
     def sweep(self, per_unit: float = 3.0):
         """Light each unit solid white in chain order, one at a time."""
         with self._lock:
             self._sweep_per = max(1.0, min(10.0, float(per_unit)))
-            self._sweep_start = time.monotonic()
+            self._sweep_start = _now()
+            self._identify_uid = None   # sweep wins over a running identify
 
     def refresh_layout(self):
         with self._lock:
             self._positions = np.array(self.layout.all_led_positions())
             self._led_ids = self.layout.all_led_ids()
+
+    # -- telemetry ------------------------------------------------------------
+    def telemetry(self) -> dict:
+        with self._lock:   # render thread appends under the same lock
+            stamps = list(self._frame_stamps)
+            times = sorted(self._frame_ms)
+        fps = 0.0
+        if len(stamps) >= 2 and stamps[-1] > stamps[0]:
+            fps = (len(stamps) - 1) / (stamps[-1] - stamps[0])
+        mean = sum(times) / len(times) if times else 0.0
+        p95 = times[min(len(times) - 1, int(len(times) * 0.95))] if times else 0.0
+        return {
+            "fps": round(fps, 1),
+            "frame_ms": round(mean, 2),
+            "frame_ms_p95": round(p95, 2),
+            "frames_pushed": self._frames_pushed,
+            "frames_dropped": self._frames_dropped,
+            "uptime_s": round(_now() - self._t0, 1),
+        }
+
+    # -- WS meta ---------------------------------------------------------------
+    def _meta_dict(self, overlay_uid, overlay_mode, effect: Effect) -> dict:
+        b = self.bridge.status
+        return {
+            "type": "meta",
+            "overlay": overlay_uid,
+            "mode": overlay_mode,
+            "effect": effect.name,
+            "params": dict(effect.p),
+            "master": self.master,
+            "bridge": {"state": b.get("state"), "reason": b.get("reason"),
+                       "device": b.get("device"),
+                       "led_count": b.get("led_count", 0)},
+            "telemetry": self.telemetry(),
+            "led_count": len(self._led_ids),
+        }
+
+    def meta_json(self) -> str:
+        with self._lock:
+            effect = self._effect
+            overlay_uid, overlay_mode = self._active_overlay(_now())
+        return json.dumps(self._meta_dict(overlay_uid, overlay_mode, effect))
 
     # -- preview subscriptions (WebSocket) -----------------------------------
     def attach_loop(self, loop):
@@ -130,7 +260,7 @@ class Engine:
             n = u.led_count
             if u.uid == uid:
                 if mode == "identify":
-                    # LED 0 red, LED 1 green — calibrates ring rotation
+                    # LED 0 red, LED 1 green -- calibrates ring rotation
                     colors[offset:offset + n] = (blink, blink, blink)
                     colors[offset] = (255, 0, 0)
                     if n > 1:
@@ -166,42 +296,116 @@ class Engine:
     def _run(self):
         period = 1.0 / FPS
         tick = 0
-        while not self._stop.is_set():
-            start = time.monotonic()
-            tick += 1
-            if tick % RECONCILE_TICKS == 0:
-                self._reconcile_with_hardware()
+        self._t0 = _now()
+        next_t = self._t0 + period
+        _timer_period(True)
+        try:
+            while not self._stop.is_set():
+                start = _now()
+                tick += 1
+                if tick % RECONCILE_TICKS == 0:
+                    self._reconcile_with_hardware()
 
-            with self._lock:
-                effect = self._effect
-                positions = self._positions
-                led_ids = self._led_ids
-                overlay_uid, overlay_mode = self._active_overlay(start)
+                with self._lock:
+                    effect = self._effect
+                    positions = self._positions
+                    led_ids = self._led_ids
+                    overlay_uid, overlay_mode = self._active_overlay(start)
+                    fade_snap = self._fade_snap
+                    fade_t0 = self._fade_t0
+                    master_b = self._master_brightness
+                    master_g = self._master_gamma
 
-            t = start - self._t0
-            try:
-                colors = effect.render(t, positions)
-            except Exception as e:
-                log.exception("effect render failed: %s", e)
-                colors = np.zeros((len(led_ids), 3), dtype=np.uint8)
-            if overlay_uid:
-                colors = self._apply_overlay(colors, overlay_uid,
-                                             overlay_mode, start)
+                t = start - self._t0
+                try:
+                    colors = effect.render(t, positions)
+                except Exception as e:
+                    log.exception("effect render failed: %s", e)
+                    colors = np.zeros((len(led_ids), 3), dtype=np.uint8)
 
-            # identify/sweep must reach the metal even when the show is off
-            if effect.name != "off" or overlay_uid:
-                pairs = [(led_ids[i], tuple(int(v) for v in colors[i]))
-                         for i in range(len(led_ids))]
-                self.bridge.push_frame(pairs)
+                # crossfade: blend the frozen outgoing frame into the
+                # incoming effect over AURORA_FADE_MS (default 400ms)
+                fading = False
+                if fade_snap is not None:
+                    k = ((start - fade_t0) / self._fade_dur
+                         if self._fade_dur > 0 else 1.0)
+                    if k >= 1.0 or fade_snap.shape != colors.shape:
+                        with self._lock:
+                            # only clear the fade WE rendered — set_effect may
+                            # have just installed a fresh snapshot (spam-click)
+                            if self._fade_snap is fade_snap:
+                                self._fade_snap = None
+                    else:
+                        fading = True
+                        k = k * k * (3.0 - 2.0 * k)   # smoothstep
+                        colors = (fade_snap.astype(np.float32) * (1.0 - k)
+                                  + colors.astype(np.float32) * k
+                                  + 0.5).astype(np.uint8)
 
-            if self._loop and self._subscribers:
-                msg = {"colors": colors.reshape(-1).tolist(),
-                       "overlay": overlay_uid, "mode": overlay_mode}
-                for q in list(self._subscribers):
-                    self._loop.call_soon_threadsafe(_offer, q, msg)
+                with self._lock:
+                    self._last_frame = colors   # pre-overlay: fades start here
 
-            elapsed = time.monotonic() - start
-            self._stop.wait(max(0.0, period - elapsed))
+                if overlay_uid:
+                    colors = self._apply_overlay(colors, overlay_uid,
+                                                 overlay_mode, start)
+
+                # master brightness + gamma, after effect and overlays
+                if master_b < 1.0 or master_g != 1.0:
+                    f = colors.astype(np.float32) / 255.0
+                    colors = (np.power(f, master_g) * master_b * 255.0
+                              + 0.5).astype(np.uint8)
+
+                # identify/sweep must reach the metal even when the show is
+                # off; a fade-out keeps pushing until it completes
+                pushing = effect.name != "off" or overlay_uid or fading
+                if pushing:
+                    pairs = [(led_ids[i], tuple(int(v) for v in colors[i]))
+                             for i in range(len(led_ids))]
+                    self.bridge.push_frame(pairs)
+                elif self._was_pushing:
+                    # off and nothing left to show: hand back to iCUE
+                    self.bridge.release()
+                self._was_pushing = bool(pushing)
+
+                if self._loop and self._subscribers:
+                    payload = colors.tobytes()   # raw RGB, layout unit order
+                    for q in list(self._subscribers):
+                        self._loop.call_soon_threadsafe(
+                            _offer, q, ("frame", payload))
+                    bs = self.bridge.status
+                    meta_key = (overlay_uid, overlay_mode, effect.name,
+                                tuple(sorted(effect.p.items())),
+                                master_b, master_g,
+                                bs.get("state"), bs.get("reason"),
+                                bs.get("device"), bs.get("led_count"),
+                                len(led_ids))
+                    if (meta_key != self._last_meta_key
+                            or start - self._last_meta_sent >= META_INTERVAL):
+                        self._last_meta_key = meta_key
+                        self._last_meta_sent = start
+                        meta = json.dumps(self._meta_dict(
+                            overlay_uid, overlay_mode, effect))
+                        for q in list(self._subscribers):
+                            self._loop.call_soon_threadsafe(
+                                _offer, q, ("meta", meta))
+
+                self._frames_pushed += 1
+                done = _now()
+                work = done - start
+                with self._lock:   # telemetry() snapshots under the same lock
+                    self._frame_ms.append(work * 1000.0)
+                    self._frame_stamps.append(start)
+                if work > period:
+                    self._frames_dropped += 1
+                # deadline pacing: absorbs Event.wait jitter without drift
+                delay = next_t - done
+                if delay <= 0.0:
+                    next_t = done + period   # overran; reset the schedule
+                else:
+                    next_t += period
+                    self._stop.wait(delay)
+        finally:
+            _timer_period(False)
 
 
 def _offer(queue, msg):

@@ -8,10 +8,33 @@ rest of Aurora keeps rendering to the simulator regardless.
 from __future__ import annotations
 
 import logging
+import os
+import subprocess
 import threading
 import time
 
 log = logging.getLogger("aurora.bridge")
+
+
+def _sdk_pipe_present() -> bool:
+    """True when the iCUE SDK server pipe exists (local, unlocked session)."""
+    try:
+        return "iCUESDKv4" in os.listdir(r"\\.\pipe")
+    except OSError:
+        return False
+
+
+def _icue_process_running() -> bool:
+    """Cheap win32 process check (psutil not installed)."""
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq iCUE.exe", "/NH"],
+            capture_output=True, text=True, timeout=5,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout or ""
+        return "icue.exe" in out.lower()
+    except Exception:
+        return False
 
 try:
     from cuesdk import (CueSdk, CorsairDeviceFilter, CorsairDeviceType,
@@ -23,6 +46,7 @@ except ImportError:  # dev box without the package
 
 class Bridge:
     RETRY_SECONDS = 10.0
+    DIAG_SECONDS = 5.0
 
     def __init__(self):
         self._sdk = None
@@ -35,6 +59,9 @@ class Bridge:
         self._consec_failures = 0
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        # why we are disconnected; refreshed off the render path every ~5s:
+        # sdk_not_listening | icue_not_running | no_device | None
+        self._reason: str | None = None
 
     # -- public surface -----------------------------------------------------
     @property
@@ -42,6 +69,7 @@ class Bridge:
         return {
             "sdk_available": HAVE_SDK,
             "state": self._state,
+            "reason": None if self._state == "connected" else self._reason,
             "device": self._device_model,
             "led_count": len(self._led_ids),
         }
@@ -51,6 +79,8 @@ class Bridge:
         return list(self._led_ids)
 
     def start(self):
+        threading.Thread(target=self._diag_run, daemon=True,
+                         name="aurora-bridge-diag").start()
         if not HAVE_SDK:
             log.warning("cuesdk not installed - simulator only")
             return
@@ -96,6 +126,30 @@ class Bridge:
             self._release()
 
     # -- internals ------------------------------------------------------------
+    def _diag_run(self):
+        """Refresh the disconnect diagnosis on its own clock (~5s).
+
+        The result is only ever read from the cached ``_reason`` field, so
+        the render loop never blocks on tasklist / pipe enumeration.
+        """
+        while not self._stop.is_set():
+            try:
+                self._reason = self._diagnose()
+            except Exception:
+                pass
+            self._stop.wait(self.DIAG_SECONDS)
+
+    def _diagnose(self) -> str | None:
+        if self._state == "connected":
+            return None if self._device_id else "no_device"
+        if _sdk_pipe_present():
+            # SDK server is listening; we just have no device session yet
+            return "no_device"
+        # pipe absent: iCUE running means the SDK server itself is down
+        # (classic RDP / locked-session signature)
+        return ("sdk_not_listening" if _icue_process_running()
+                else "icue_not_running")
+
     def _release(self):
         if self._sdk and self._device_id and self._have_control:
             try:
@@ -123,10 +177,22 @@ class Bridge:
     def _run(self):
         while not self._stop.is_set():
             if self._state != "connected":
-                self._try_connect()
+                # Constructing/connecting the native client against a dead
+                # pipe stalls the process ~1s (GIL-holding native call) and
+                # can never succeed — only attempt when the pipe exists.
+                if self._sdk_pipe_present():
+                    self._try_connect()
             elif not self._device_id:
                 self._enumerate()
             self._stop.wait(self.RETRY_SECONDS)
+
+    @staticmethod
+    def _sdk_pipe_present() -> bool:
+        import os
+        try:
+            return "iCUESDKv4" in os.listdir(r"\\.\pipe")
+        except OSError:
+            return True   # can't tell — fall back to attempting the connect
 
     def _try_connect(self):
         try:

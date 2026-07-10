@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
@@ -20,7 +22,10 @@ log = logging.getLogger("aurora.server")
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
-LAYOUT_PATH = ROOT / "data" / "layout.json"
+DATA = ROOT / "data"
+LAYOUT_PATH = DATA / "layout.json"
+SETTINGS_PATH = DATA / "settings.json"
+PRESETS_PATH = DATA / "presets.json"
 
 # 92-LED reference layout (9 RX fans + TITAN pump) in the hub's REAL
 # daisy-chain port order, captured from live enumeration (tools/probe_icue.py).
@@ -46,20 +51,67 @@ else:
 
 engine = Engine(bridge, layout)
 engine.layout_save_cb = lambda: layout.save(LAYOUT_PATH)
-app = FastAPI(title="Aurora")
 
 
-@app.on_event("startup")
-async def _startup():
+# -- persistence helpers -------------------------------------------------------
+def _atomic_write_json(path: Path, obj) -> None:
+    """Atomic JSON write — same crash-safety contract as Layout.save."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(obj, indent=2))
+    tmp.replace(path)
+
+
+def _read_json(path: Path, fallback):
+    if not path.exists():
+        return fallback
+    try:
+        return json.loads(path.read_text())
+    except Exception:
+        log.warning("%s unreadable - ignoring", path.name)
+        return fallback
+
+
+def _save_settings() -> None:
+    cur = engine.current()
+    _atomic_write_json(SETTINGS_PATH, {
+        "effect": cur["effect"],
+        "params": cur["params"],
+        "master": engine.master,
+    })
+
+
+def _restore_settings() -> None:
+    s = _read_json(SETTINGS_PATH, None)
+    if not isinstance(s, dict):
+        return
+    master = s.get("master") or {}
+    engine.set_master(master.get("brightness"), master.get("gamma"))
+    effect = str(s.get("effect") or "")
+    params = s.get("params") or None
+    if effect == "image":
+        # image frames are never persisted: restoring "image" would seize
+        # exclusive control and push solid black until someone intervenes
+        effect, params = "wavefront", None
+    if effect:
+        engine.set_effect(effect, params, fade=False)
+    log.info("restored settings: effect=%s master=%s", effect, engine.master)
+
+
+_restore_settings()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
     engine.attach_loop(asyncio.get_running_loop())
     bridge.start()
     engine.start()
-
-
-@app.on_event("shutdown")
-async def _shutdown():
+    yield
     engine.stop()
     bridge.stop()
+
+
+app = FastAPI(title="Aurora", lifespan=lifespan)
 
 
 # -- REST -------------------------------------------------------------------
@@ -68,21 +120,33 @@ def state():
     return {
         "bridge": bridge.status,
         "engine": engine.current(),
+        "master": engine.master,
         "effects": catalog(),
         "layout": layout.to_dict(),
+        "telemetry": engine.telemetry(),
     }
 
 
 @app.post("/api/effect/{name}")
 async def set_effect(name: str, params: dict | None = None):
     ok = engine.set_effect(name, params)
+    if ok:
+        _save_settings()
     return JSONResponse({"ok": ok}, status_code=200 if ok else 404)
 
 
 @app.post("/api/params")
 async def set_params(params: dict):
     engine.set_params(params)
+    _save_settings()
     return {"ok": True}
+
+
+@app.post("/api/master")
+async def set_master(body: dict):
+    master = engine.set_master(body.get("brightness"), body.get("gamma"))
+    _save_settings()
+    return {"ok": True, "master": master}
 
 
 @app.post("/api/layout/unit")
@@ -113,16 +177,79 @@ async def upload_image(file: UploadFile):
     return JSONResponse({"ok": ok}, status_code=200 if ok else 400)
 
 
+# -- presets ------------------------------------------------------------------
+def _preset_payload(name: str, data: dict) -> dict:
+    return {"name": name, **data}
+
+
+@app.get("/api/presets")
+async def list_presets():
+    presets = _read_json(PRESETS_PATH, {})
+    return {"presets": [_preset_payload(n, p) for n, p in presets.items()]}
+
+
+@app.post("/api/presets")
+async def save_preset(body: dict):
+    # name doubles as a URL path segment in apply/delete: restrict its
+    # charset so every saved preset stays addressable
+    name = re.sub(r"[^A-Za-z0-9 _.\-]", "", str(body.get("name") or ""))
+    name = name.strip()[:40]
+    if not name:
+        return JSONResponse({"ok": False, "error": "name required"},
+                            status_code=400)
+    cur = engine.current()
+    presets = _read_json(PRESETS_PATH, {})
+    presets[name] = {"effect": cur["effect"], "params": cur["params"],
+                     "master": engine.master}
+    _atomic_write_json(PRESETS_PATH, presets)
+    return {"ok": True, "preset": _preset_payload(name, presets[name])}
+
+
+@app.post("/api/presets/{name}/apply")
+async def apply_preset(name: str):
+    presets = _read_json(PRESETS_PATH, {})
+    p = presets.get(name)
+    if not p:
+        return JSONResponse({"ok": False, "error": "unknown preset"},
+                            status_code=404)
+    m = p.get("master") or {}
+    engine.set_master(m.get("brightness"), m.get("gamma"))
+    engine.set_effect(p.get("effect", "off"), p.get("params") or None)
+    _save_settings()
+    return {"ok": True, "preset": _preset_payload(name, p)}
+
+
+@app.delete("/api/presets/{name}")
+async def delete_preset(name: str):
+    presets = _read_json(PRESETS_PATH, {})
+    if name not in presets:
+        return JSONResponse({"ok": False, "error": "unknown preset"},
+                            status_code=404)
+    del presets[name]
+    _atomic_write_json(PRESETS_PATH, presets)
+    return {"ok": True}
+
+
 # -- WebSocket preview --------------------------------------------------------
 @app.websocket("/ws")
 async def ws(sock: WebSocket):
+    """Preview stream. Server->client only:
+
+    - BINARY at ~30 Hz: raw uint8 RGB bytes, led_count*3, layout unit order.
+    - TEXT "meta" JSON at 1 Hz and immediately on any state change (and
+      once on subscribe). Clients send nothing; control stays REST.
+    """
     await sock.accept()
-    queue: asyncio.Queue = asyncio.Queue(maxsize=2)
+    queue: asyncio.Queue = asyncio.Queue(maxsize=4)
     engine.subscribe(queue)
     try:
+        await sock.send_text(engine.meta_json())
         while True:
-            msg = await queue.get()
-            await sock.send_text(json.dumps({"type": "frame", **msg}))
+            kind, payload = await queue.get()
+            if kind == "frame":
+                await sock.send_bytes(payload)
+            else:
+                await sock.send_text(payload)
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:

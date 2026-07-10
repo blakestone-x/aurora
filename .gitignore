@@ -1,6 +1,9 @@
 __pycache__/
 *.pyc
 data/layout.json
+data/presets.json
+data/settings.json
+data/*.tmp
 tools/probe_result.json
 run.local.ps1
 .venv/

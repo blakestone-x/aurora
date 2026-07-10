@@ -50,6 +50,62 @@ $env:AURORA_HOST = "100.x.y.z"; python -m aurora.server
 - **F**: show mode (chrome hides, viewport only).
 - **Off** effect releases control back to iCUE.
 
+## HTTP API
+
+All control is REST; the WebSocket is a one-way preview stream.
+
+| Endpoint | Method | Body | Purpose |
+|---|---|---|---|
+| `/api/state` | GET | — | Full state: `bridge` (incl. `reason`), `engine`, `master`, `effects`, `layout`, `telemetry` |
+| `/api/effect/{name}` | POST | optional `{param: value}` | Switch effect (crossfaded, see below). 404 on unknown name |
+| `/api/params` | POST | `{param: value}` | Live-update current effect parameters |
+| `/api/master` | POST | `{brightness?: 0..1, gamma?: 0.5..3}` | Master output stage, applied after effect + overlays; persisted |
+| `/api/layout/unit` | POST | `{uid, slot?, rotation_deg?, flipped?, label?}` | Patch a unit; persists to `data/layout.json` |
+| `/api/identify/{uid}` | POST | — | Blink a unit (LED 0 red, LED 1 green) for ~6s |
+| `/api/sweep` | POST | `{per_unit?: 1..10}` | Light each unit white in chain order |
+| `/api/image` | POST | multipart `file` | Upload image/GIF for the `image` effect. 400 on bad data |
+| `/api/presets` | GET | — | `{presets: [{name, effect, params, master}]}` |
+| `/api/presets` | POST | `{name}` | Save the current effect + params + master as a preset |
+| `/api/presets/{name}/apply` | POST | — | Apply a preset. 404 on unknown name |
+| `/api/presets/{name}` | DELETE | — | Delete a preset. 404 on unknown name |
+
+**Crossfade:** effect switches blend from the outgoing frame to the new
+effect over `AURORA_FADE_MS` (default 400; `0` disables). Switching to
+`off` fades to black first, then releases control to iCUE.
+
+**Persistence:** the active effect, its params, and the master stage are
+written atomically to `data/settings.json` on every change and restored
+on boot. Presets live in `data/presets.json`. Both are gitignored.
+
+**Telemetry** (`/api/state.telemetry` and the WS meta message):
+rolling `fps`, `frame_ms` (mean) + `frame_ms_p95`, `frames_pushed`
+(render-loop frames produced), `frames_dropped` (frame overruns:
+render work exceeded the 33.3ms budget), `uptime_s`.
+
+**Bridge diagnostics:** when disconnected, `bridge.reason` names why —
+`sdk_not_listening` (iCUE runs but its SDK pipe is absent — the classic
+RDP / locked-session signature), `icue_not_running`, or `no_device`
+(SDK reachable, no device bound). `null` when connected. The check is
+cached (~5s) off the render path.
+
+### WebSocket `/ws`
+
+Server-to-client only; clients send nothing.
+
+- **Binary, ~30 Hz:** raw `Uint8` RGB bytes, length `led_count * 3`,
+  one triplet per LED, in layout unit order.
+- **Text, 1 Hz + immediately on change (and once on subscribe):**
+
+```json
+{"type":"meta","overlay":null,"mode":null,"effect":"wavefront",
+ "params":{"speed":0.6},"master":{"brightness":1.0,"gamma":1.0},
+ "bridge":{"state":"disconnected","reason":"sdk_not_listening",
+           "device":null,"led_count":0},
+ "telemetry":{"fps":30.0,"frame_ms":1.2,"frame_ms_p95":2.0,
+              "frames_pushed":900,"frames_dropped":0,"uptime_s":30.0},
+ "led_count":92}
+```
+
 ## Layout
 
 `data/layout.json` persists fan slot assignments. Default guess:
