@@ -268,7 +268,7 @@ def main():
     import os
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    # AURORA_HOST=<tailscale/LAN ip> lets other devices drive the wall while
+    # AURORA_HOST=<LAN/VPN ip> lets other devices drive the wall while
     # this box sits console-attached. Default stays loopback-only.
     host = os.environ.get("AURORA_HOST", "127.0.0.1")
     port = int(os.environ.get("AURORA_PORT", "8321"))

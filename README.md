@@ -2,12 +2,13 @@
 
 3D spatial RGB engine for Corsair iCUE LINK fan walls. Reference rig:
 9× iCUE LINK RX RGB fans (8 LEDs each) + iCUE LINK TITAN 360 pump cap
-(20 LEDs) — 92 addressable LEDs on one iCUE LINK System Hub. Any
-LED-count mix the hub reports is picked up automatically.
+(20 LEDs), 92 addressable LEDs on one iCUE LINK System Hub. A different
+fan count on the hub is picked up automatically (non-pump LEDs are
+chunked into 8-LED fan rings).
 
 Effects are evaluated at each LED's **world position in the case**, so
-patterns move through the machine as one volume — waves, plasma, a twin
-helix climbing the tower, a comet orbiting the interior — instead of
+patterns move through the machine as one volume: waves, plasma, a twin
+helix climbing the case, a comet orbiting the interior, instead of
 nine fans playing the same sequence. Images and GIFs project across the
 whole wall.
 
@@ -21,11 +22,11 @@ python -m aurora.server
 ```
 
 Set `AURORA_HOST` (and optionally `AURORA_PORT`) to bind another
-interface — e.g. a Tailscale IP so other devices can drive the wall
+interface, e.g. a LAN or VPN IP so other devices can drive the wall
 while the host sits at its console:
 
 ```powershell
-$env:AURORA_HOST = "100.x.y.z"; python -m aurora.server
+$env:AURORA_HOST = "192.168.1.50"; python -m aurora.server
 ```
 
 ## Hardware requirements
@@ -34,7 +35,7 @@ $env:AURORA_HOST = "100.x.y.z"; python -m aurora.server
   this is the default).
 - **A local console session.** iCUE's SDK server only runs while the
   Windows session is local and unlocked. Over RDP the hardware link
-  drops and Aurora keeps rendering in simulator mode — design remotely,
+  drops and Aurora keeps rendering in simulator mode: design remotely,
   play locally. To force hardware on while remote:
   `tscon 1 /dest:console` from an elevated shell (drops your RDP viewer).
 
@@ -45,7 +46,7 @@ $env:AURORA_HOST = "100.x.y.z"; python -m aurora.server
   to metal. Set its slot, rotation offset, and flipped flag until the
   twin matches reality.
 - **Effects** rail: pick an effect, drag its parameters live.
-- **Image / GIF**: drop a file — it's sampled across the fan wall as
+- **Image / GIF**: drop a file. It's sampled across the fan wall as
   seen from the glass side.
 - **F**: show mode (chrome hides, viewport only).
 - **Off** effect releases control back to iCUE.
@@ -82,8 +83,8 @@ rolling `fps`, `frame_ms` (mean) + `frame_ms_p95`, `frames_pushed`
 (render-loop frames produced), `frames_dropped` (frame overruns:
 render work exceeded the 33.3ms budget), `uptime_s`.
 
-**Bridge diagnostics:** when disconnected, `bridge.reason` names why —
-`sdk_not_listening` (iCUE runs but its SDK pipe is absent — the classic
+**Bridge diagnostics:** when disconnected, `bridge.reason` names why:
+`sdk_not_listening` (iCUE runs but its SDK pipe is absent, the classic
 RDP / locked-session signature), `icue_not_running`, or `no_device`
 (SDK reachable, no device bound). `null` when connected. The check is
 cached (~5s) off the render path.
@@ -109,8 +110,8 @@ Server-to-client only; clients send nothing.
 ## Layout
 
 `data/layout.json` persists fan slot assignments. Default guess:
-3 front intake, 3 top (TITAN radiator), 1 rear, 2 bottom. Fix via the
-UI, not the file, so LED world positions stay consistent.
+3 top (TITAN radiator), 3 floor deck, 3 on the right-end wall column.
+Fix via the UI, not the file, so LED world positions stay consistent.
 
 ## Architecture
 
