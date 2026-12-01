@@ -1,0 +1,20 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # cuesdk is the Windows-only hardware binding; the tests cover the
+      # effect and layout math, which need no device.
+      - run: pip install "numpy>=1.26" "pillow>=10.0" pytest
+      - run: python -m compileall -q aurora
+      - run: python -m pytest -q tests
