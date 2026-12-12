@@ -80,7 +80,7 @@ All control is REST; the WebSocket is a one-way preview stream.
 | Endpoint | Method | Body | Purpose |
 |---|---|---|---|
 | `/api/state` | GET | — | Full state: `bridge` (incl. `reason`), `engine`, `master`, `effects`, `layout`, `telemetry` |
-| `/api/effect/{name}` | POST | optional `{param: value}` | Switch effect (crossfaded, see below). 404 on unknown name |
+| `/api/effect/{name}` | POST | optional `{param: value}` | Switch effect (crossfaded, see below). 404 on unknown name. 409 if an image upload is required |
 | `/api/params` | POST | `{param: value}` | Live-update current effect parameters |
 | `/api/master` | POST | `{brightness?: 0..1, gamma?: 0.5..3}` | Master output stage, applied after effect + overlays; persisted |
 | `/api/layout/unit` | POST | `{uid, slot?, rotation_deg?, flipped?, label?}` | Patch a unit; persists to `data/layout.json` |
@@ -89,7 +89,7 @@ All control is REST; the WebSocket is a one-way preview stream.
 | `/api/image` | POST | multipart `file` | Upload image/GIF for the `image` effect. 400 on bad data |
 | `/api/presets` | GET | — | `{presets: [{name, effect, params, master}]}` |
 | `/api/presets` | POST | `{name}` | Save the current effect + params + master as a preset |
-| `/api/presets/{name}/apply` | POST | — | Apply a preset. 404 on unknown name |
+| `/api/presets/{name}/apply` | POST | — | Apply a preset. 404 on unknown name. 409 if an image upload is required |
 | `/api/presets/{name}` | DELETE | — | Delete a preset. 404 on unknown name |
 
 **Crossfade:** effect switches blend from the outgoing frame to the new
@@ -99,6 +99,11 @@ effect over `AURORA_FADE_MS` (default 400; `0` disables). Switching to
 **Persistence:** the active effect, its params, and the master stage are
 written atomically to `data/settings.json` on every change and restored
 on boot. Presets live in `data/presets.json`. Both are gitignored.
+
+**Image presets** save settings, not the uploaded file. They use the latest
+image or GIF in this server session. After a restart, upload the file again
+before applying the preset. Until then, choosing Image / GIF or applying
+an image preset leaves the current effect and master controls unchanged.
 
 **Telemetry** (`/api/state.telemetry` and the WS meta message):
 rolling `fps`, `frame_ms` (mean) + `frame_ms_p95`, `frames_pushed`

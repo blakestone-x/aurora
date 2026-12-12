@@ -98,6 +98,10 @@ class Engine:
         with self._lock:
             old = self._effect
             if name == "image":
+                # Presets persist parameters, not pixels. Keep the current
+                # effect instead of switching to an empty black panel.
+                if not self._image_panel.frames:
+                    return False
                 new = self._image_panel
             elif old.name != name:
                 new = cls()

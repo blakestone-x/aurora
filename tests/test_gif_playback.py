@@ -35,3 +35,17 @@ def test_gif_starts_at_first_frame_and_wraps_after_upload():
     assert engine.current()["params"]["fps"] == 4
     assert pixel(101.25) == [255, 0, 0]
     assert pixel(101.5) == [0, 255, 0]
+
+
+def test_image_requires_an_upload_and_survives_effect_switches():
+    engine = Engine(SimpleNamespace(), Layout.default_from_led_ids(list(range(1, 9))))
+    before = engine.current()
+    assert not engine.set_effect("image", {"fps": 5})
+    assert engine.current() == before
+
+    assert engine.load_image(animation())
+    assert engine.current()["params"]["fps"] == 12  # rejected params didn't stick
+    assert engine.set_effect("wavefront")
+    assert engine.set_effect("image", {"fps": 5})
+    assert engine.current()["params"]["fps"] == 5
+    assert engine._effect.render(0, np.zeros((1, 3)))[0].tolist() == [255, 0, 0]

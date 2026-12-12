@@ -68,7 +68,13 @@ function totalLeds() {
 
 async function pickEffect(name) {
   const r = await fetch(`/api/effect/${name}`, { method: 'POST' });
-  if (r.ok && name === 'off') {
+  if (!r.ok) {
+    const result = await r.json().catch(() => null);
+    toast(result?.error ?? 'effect unavailable', 'err');
+    if (r.status === 409) drop.focus();
+    return;
+  }
+  if (name === 'off') {
     toast('control released — lighting returned to iCUE', 'ok', 'release');
   }
   await loadState(false);
@@ -167,7 +173,12 @@ async function savePreset() {
 
 async function applyPreset(name) {
   const r = await fetch(`/api/presets/${encodeURIComponent(name)}/apply`, { method: 'POST' });
-  if (!r.ok) { toast(`preset not found — ${name}`, 'err'); return; }
+  if (!r.ok) {
+    const result = await r.json().catch(() => null);
+    toast(`${name}: ${result?.error ?? 'preset unavailable'}`, 'err');
+    if (r.status === 409) drop.focus();
+    return;
+  }
   toast(`preset applied — ${name}`, 'ok');
   await loadState(false);
   ui.renderEffects(state, pickEffect);
@@ -303,6 +314,8 @@ drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDef
 const DROP_DEFAULT = drop.textContent;
 let dropErrTimer = 0;
 async function sendImage(file) {
+  // Allow the same file to be picked again after a server restart.
+  fileInput.value = '';
   // reset any previous error surface on a fresh attempt
   clearTimeout(dropErrTimer);
   drop.classList.remove('err');
@@ -324,7 +337,7 @@ async function sendImage(file) {
     return;
   }
   toast(`image loaded — ${file.name}`, 'ok');
-  state.engine.effect = 'image';
+  await loadState(false);
   ui.renderEffects(state, pickEffect);
   ui.renderParams(state, changeParam);
 }

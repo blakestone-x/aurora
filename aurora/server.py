@@ -127,12 +127,19 @@ def state():
     }
 
 
+def _effect_error(name: str):
+    if name == "image":
+        return JSONResponse({"ok": False, "error": "Upload an image or GIF first."},
+                            status_code=409)
+    return JSONResponse({"ok": False, "error": "unknown effect"}, status_code=404)
+
+
 @app.post("/api/effect/{name}")
 async def set_effect(name: str, params: dict | None = None):
-    ok = engine.set_effect(name, params)
-    if ok:
-        _save_settings()
-    return JSONResponse({"ok": ok}, status_code=200 if ok else 404)
+    if not engine.set_effect(name, params):
+        return _effect_error(name)
+    _save_settings()
+    return {"ok": True}
 
 
 @app.post("/api/params")
@@ -212,9 +219,11 @@ async def apply_preset(name: str):
     if not p:
         return JSONResponse({"ok": False, "error": "unknown preset"},
                             status_code=404)
+    effect = p.get("effect", "off")
+    if not engine.set_effect(effect, p.get("params") or None):
+        return _effect_error(effect)
     m = p.get("master") or {}
     engine.set_master(m.get("brightness"), m.get("gamma"))
-    engine.set_effect(p.get("effect", "off"), p.get("params") or None)
     _save_settings()
     return {"ok": True, "preset": _preset_payload(name, p)}
 
