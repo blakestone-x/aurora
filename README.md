@@ -47,7 +47,8 @@ $env:AURORA_HOST = "192.168.1.50"; python -m aurora.server
   twin matches reality.
 - **Effects** rail: pick an effect, drag its parameters live.
 - **Image / GIF**: drop a file. It's sampled across the fan wall as
-  seen from the glass side.
+  seen from the glass side. Each GIF upload starts at frame one and
+  loops at the selected GIF fps.
 - **F**: show mode (chrome hides, viewport only).
 - **Off** effect releases control back to iCUE.
 

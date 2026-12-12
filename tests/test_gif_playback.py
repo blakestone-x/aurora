@@ -1,0 +1,37 @@
+"""Uploaded animations should play from the beginning, independent of uptime."""
+from io import BytesIO
+from types import SimpleNamespace
+
+import numpy as np
+from PIL import Image
+
+from aurora.engine import Engine
+from aurora.layout import Layout
+
+
+def animation():
+    frames = [Image.new("RGB", (2, 2), color) for color in ("red", "lime", "blue")]
+    buf = BytesIO()
+    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:])
+    return buf.getvalue()
+
+
+def test_gif_starts_at_first_frame_and_wraps_after_upload():
+    engine = Engine(SimpleNamespace(), Layout.default_from_led_ids(list(range(1, 9))))
+    assert engine.load_image(animation())
+    engine.set_params({"fps": 4})
+
+    def pixel(t):
+        return engine._effect.render(t, np.zeros((1, 3)))[0].tolist()
+
+    # The upload completed long after the engine started.
+    assert pixel(100.0) == [255, 0, 0]
+    assert pixel(100.25) == [0, 255, 0]
+    assert pixel(100.5) == [0, 0, 255]
+    assert pixel(100.75) == [255, 0, 0]
+    assert pixel(101.0) == [0, 255, 0]
+
+    assert engine.load_image(animation())
+    assert engine.current()["params"]["fps"] == 4
+    assert pixel(101.25) == [255, 0, 0]
+    assert pixel(101.5) == [0, 255, 0]

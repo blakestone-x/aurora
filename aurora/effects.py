@@ -202,12 +202,18 @@ class ImagePanel(Effect):
         super().__init__(**kwargs)
         self.frames: list[np.ndarray] = []   # each (H, W, 3) uint8
         self.view = "side"
+        self._started_at: float | None = None
 
     def render(self, t, positions):
         n = positions.shape[0]
         if not self.frames:
             return np.zeros((n, 3), dtype=np.uint8)
-        frame = self.frames[int(t * self.p["fps"]) % len(self.frames)]
+        # t is engine uptime. Anchor each upload to its first rendered frame,
+        # not the time the server started (or the upload began decoding).
+        if self._started_at is None:
+            self._started_at = t
+        elapsed = t - self._started_at
+        frame = self.frames[int(elapsed * self.p["fps"]) % len(self.frames)]
         fh, fw = frame.shape[:2]
         if self.view == "front":
             u = positions[:, 0] / CASE["w"]

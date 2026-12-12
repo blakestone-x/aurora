@@ -157,8 +157,12 @@ class Engine:
         if not frames:
             return False
         with self._lock:
-            self._image_panel.frames = frames
-            self._effect = self._image_panel
+            # Publish frames and a fresh playback clock together. The render
+            # thread may still be sampling the previous panel outside this lock.
+            panel = EFFECTS["image"](**self._image_panel.p)
+            panel.frames = frames
+            panel.view = self._image_panel.view
+            self._image_panel = self._effect = panel
         return True
 
     def identify(self, uid: str, seconds: float = 6.0):
