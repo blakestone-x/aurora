@@ -13,7 +13,7 @@ from fastapi import FastAPI, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .bridge import Bridge
+from .bridge import Bridge, SIMULATE
 from .engine import Engine
 from .effects import catalog
 from .layout import Layout, SLOTS
@@ -22,7 +22,7 @@ log = logging.getLogger("aurora.server")
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
-DATA = ROOT / "data"
+DATA = ROOT / "data" / "preview" if SIMULATE else ROOT / "data"
 LAYOUT_PATH = DATA / "layout.json"
 SETTINGS_PATH = DATA / "settings.json"
 PRESETS_PATH = DATA / "presets.json"

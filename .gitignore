@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
+data/preview/
 data/layout.json
 data/presets.json
 data/settings.json

@@ -27,6 +27,7 @@ function fmtUptime(s) {
 
 // ---------------------------------------------------------------- status bar
 const REASONS = {
+  preview_only: 'preview only · hardware disabled',
   sdk_not_listening: 'iCUE SDK unavailable — remote session?',
   icue_not_running: 'iCUE not running',
   no_device: 'no LINK device found',

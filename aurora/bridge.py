@@ -36,12 +36,19 @@ def _icue_process_running() -> bool:
     except Exception:
         return False
 
-try:
-    from cuesdk import (CueSdk, CorsairDeviceFilter, CorsairDeviceType,
-                        CorsairError, CorsairLedColor, CorsairAccessLevel)
-    HAVE_SDK = True
-except ImportError:  # dev box without the package
-    HAVE_SDK = False
+
+_simulate = os.environ.get("AURORA_SIMULATE", "0").strip()
+if _simulate not in ("0", "1"):
+    raise ValueError("AURORA_SIMULATE must be 1 (preview only) or 0 (allow hardware)")
+SIMULATE = _simulate == "1"
+HAVE_SDK = False
+if not SIMULATE:
+    try:
+        from cuesdk import (CueSdk, CorsairDeviceFilter, CorsairDeviceType,
+                            CorsairError, CorsairLedColor, CorsairAccessLevel)
+        HAVE_SDK = True
+    except ImportError:  # dev box without the package
+        pass
 
 
 class Bridge:
@@ -60,8 +67,8 @@ class Bridge:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         # why we are disconnected; refreshed off the render path every ~5s:
-        # sdk_not_listening | icue_not_running | no_device | None
-        self._reason: str | None = None
+        # preview_only | sdk_not_listening | icue_not_running | no_device | None
+        self._reason: str | None = "preview_only" if SIMULATE else None
 
     # -- public surface -----------------------------------------------------
     @property
@@ -79,6 +86,9 @@ class Bridge:
         return list(self._led_ids)
 
     def start(self):
+        if SIMULATE:
+            log.info("Preview only: iCUE connection and diagnostics disabled")
+            return
         threading.Thread(target=self._diag_run, daemon=True,
                          name="aurora-bridge-diag").start()
         if not HAVE_SDK:

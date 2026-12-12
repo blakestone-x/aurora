@@ -29,6 +29,26 @@ while the host sits at its console:
 $env:AURORA_HOST = "192.168.1.50"; python -m aurora.server
 ```
 
+### Preview without touching hardware
+
+For a rehearsal that **stays in the simulator** even if iCUE connects,
+start Aurora with `AURORA_SIMULATE=1`. On a machine without the SDK,
+install just the preview dependencies:
+
+```powershell
+pip install "fastapi>=0.110" "uvicorn[standard]>=0.29" "numpy>=1.26" "pillow>=10.0" "python-multipart>=0.0.9"
+$env:AURORA_SIMULATE = "1"
+python -m aurora.server
+# open http://127.0.0.1:8321
+```
+
+On macOS/Linux use `AURORA_SIMULATE=1 python -m aurora.server`.
+The console shows **SIMULATOR · preview only** (`bridge.reason` is
+`preview_only`). Aurora skips the SDK and hardware checks, starts with
+the 92-LED reference rig and saves layout, settings and presets separately
+under `data/preview/`. To return to normal operation in PowerShell,
+stop the server, run `Remove-Item Env:AURORA_SIMULATE` and restart.
+
 ## Hardware requirements
 
 - iCUE running with the SDK enabled (Settings → SDK → iCUE SDK on;
