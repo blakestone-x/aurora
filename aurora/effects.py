@@ -244,7 +244,14 @@ def decode_image(data: bytes, max_dim: int = 128,
     img = Image.open(BytesIO(data))
     frames = []
     for frame in ImageSequence.Iterator(img):
-        f = frame.convert("RGB")
+        # LEDs have no background layer. Composite before resizing so hidden
+        # colors in transparent pixels cannot bleed into neighboring LEDs.
+        if "A" in frame.getbands() or "transparency" in frame.info:
+            rgba = frame.convert("RGBA")
+            f = Image.new("RGB", frame.size, "black")
+            f.paste(rgba, mask=rgba)
+        else:
+            f = frame.convert("RGB")
         f.thumbnail((max_dim, max_dim))
         frames.append(np.asarray(f))
         if len(frames) >= max_frames:
