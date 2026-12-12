@@ -113,6 +113,11 @@ Server-to-client only; clients send nothing.
 3 top (TITAN radiator), 3 floor deck, 3 on the right-end wall column.
 Fix via the UI, not the file, so LED world positions stay consistent.
 
+On reconnect, Aurora keeps calibration by chain position when the unit
+mix is unchanged. If you add or remove a fan or pump, calibration follows
+matching LED blocks. Hub IDs are not serial numbers: after rewiring, click
+each fan to verify its location and recalibrate any remapped units.
+
 ## Architecture
 
 ```

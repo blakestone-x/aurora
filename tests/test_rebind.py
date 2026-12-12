@@ -1,0 +1,60 @@
+"""Hub reconnects: exercise real reconciliation without an SDK or device."""
+from types import SimpleNamespace
+
+from aurora.engine import Engine
+from aurora.layout import Layout
+
+PUMP = list(range(0xB0001, 0xB0015))
+A = list(range(0xC0021, 0xC0029))
+B = list(range(0xC0011, 0xC0019))
+C = list(range(0xC0031, 0xC0039))
+
+
+def test_pump_first_reconnect_does_not_rewrite_identical_layout():
+    ids = PUMP + A + B
+    layout = Layout.default_from_led_ids(ids)
+    engine = Engine(SimpleNamespace(led_ids=ids), layout)
+    saves = []
+    engine.layout_save_cb = lambda: saves.append(layout.to_dict())
+    engine._reconcile_with_hardware()
+    assert saves == []
+    assert layout.all_led_ids() == A + B + PUMP
+
+
+def test_fan_added_then_removed_preserves_surviving_calibration(tmp_path):
+    layout = Layout.default_from_led_ids(PUMP + A)
+    layout.apply_patch({"uid": "fan-0", "slot": "top-2", "rotation_deg": 45,
+                        "flipped": True, "label": "Radiator"})
+    layout.apply_patch({"uid": "pump", "rotation_deg": 18, "label": "CPU"})
+    original = layout.to_dict()
+    path = tmp_path / "layout.json"
+    bridge = SimpleNamespace(led_ids=PUMP + A + B)
+    engine = Engine(bridge, layout)
+    engine.layout_save_cb = lambda: layout.save(path)
+    engine._reconcile_with_hardware()
+    first, added, pump = Layout.load(path).units
+    assert first.label == "Radiator" and first.slot == "top-2"
+    assert added.slot != first.slot
+    assert pump.label == "CPU"
+    bridge.led_ids = PUMP + A
+    engine._reconcile_with_hardware()
+    assert Layout.load(path).to_dict() == original
+
+
+def test_changed_mix_matches_blocks_not_indices():
+    layout = Layout.default_from_led_ids(A + B)
+    layout.apply_patch({"uid": "fan-1", "label": "Deck", "slot": "deck-3"})
+    assert layout.rebind_led_ids(B + C + A)
+    assert layout.units[0].label == "Deck"
+    assert layout.units[0].slot == "deck-3"
+    assert layout.units[1].label == "Fan 2"
+    assert layout.units[2].label == "Fan 3"
+    assert layout.all_led_ids() == B + C + A
+
+
+def test_same_mix_preserves_index_calibration_on_id_renumbering():
+    layout = Layout.default_from_led_ids(A)
+    layout.apply_patch({"uid": "fan-0", "rotation_deg": 90})
+    assert layout.rebind_led_ids(C)
+    assert layout.units[0].rotation_deg == 90
+    assert layout.all_led_ids() == C

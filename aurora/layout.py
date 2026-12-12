@@ -141,18 +141,41 @@ class Layout:
     def rebind_led_ids(self, led_ids: list[int]) -> bool:
         """Reconcile the layout with the ids the hardware actually reports.
 
-        Returns True if anything changed. Slot/rotation/flip/label
-        calibration survives by unit index when the unit mix matches.
+        Keep the existing index calibration when the unit mix matches.
+        Across count changes, only transfer calibration for exact LED
+        blocks: indices can shift when a fan is inserted or removed.
         """
-        if led_ids == self.all_led_ids():
-            return False
         fresh = Layout.default_from_led_ids(led_ids)
-        if [u.kind for u in fresh.units] == [u.kind for u in self.units]:
-            for old, new in zip(self.units, fresh.units):
-                new.slot = old.slot
-                new.rotation_deg = old.rotation_deg
-                new.flipped = old.flipped
+        # Compare in layout order (fans first), not raw hub order (pump first).
+        if [(u.kind, u.led_ids) for u in fresh.units] == [
+                (u.kind, u.led_ids) for u in self.units]:
+            return False
+
+        same_mix = [u.kind for u in fresh.units] == [u.kind for u in self.units]
+        by_block = {(u.kind, tuple(u.led_ids)): i for i, u in enumerate(self.units)}
+        added = []
+        reserved = set()
+        for i, new in enumerate(fresh.units):
+            index = i if same_mix else by_block.get((new.kind, tuple(new.led_ids)))
+            if index is None:
+                added.append(new)
+                continue
+            old = self.units[index]
+            new.slot = old.slot
+            new.rotation_deg = old.rotation_deg
+            new.flipped = old.flipped
+            # Keep generated fan numbers aligned to the new chain order.
+            if old.kind != "fan" or old.label != f"Fan {index + 1}":
                 new.label = old.label
+            reserved.add(new.slot)
+
+        # A custom slot can coincide with a new fan's default. Prefer a
+        # free location until the nine modeled fan positions are full.
+        for unit in added:
+            if unit.kind == "fan" and unit.slot in reserved:
+                unit.slot = next((s for s in DEFAULT_FAN_SLOTS if s not in reserved),
+                                 unit.slot)
+            reserved.add(unit.slot)
         self.units = fresh.units
         return True
 
