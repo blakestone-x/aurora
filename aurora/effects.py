@@ -156,15 +156,24 @@ class Comet(Effect):
     def render(self, t, positions):
         w, h_, d = CASE["w"], CASE["h"], CASE["d"]
         tt = t * self.p["speed"] * 2 * math.pi
-        head = np.array([w / 2 + 0.35 * w * math.sin(tt * 1.7),
-                         h_ / 2 + 0.42 * h_ * math.sin(tt),
-                         d / 2 + 0.42 * d * math.cos(tt * 1.3)])
-        dist = np.linalg.norm(positions - head, axis=1)
-        glow = np.clip(1.0 - dist / self.p["radius"], 0, 1) ** 1.5
-        base = self.p["trail"] * 0.12
-        v = np.clip(glow + base, 0, 1)
-        hue = np.full_like(v, self.p["hue"]) + glow * 0.08
-        return _hsv_to_rgb(hue, 1.0 - glow * 0.6, v)
+        # Sample the path behind the head in phase, not wall-clock frames.
+        # The tail stays the same length at any render rate or speed.
+        trail = self.p["trail"]
+        age = np.linspace(0, 1, 33) if trail else np.zeros(1)
+        phase = tt - age * (math.pi / 2)
+        path = np.column_stack([
+            w / 2 + 0.35 * w * np.sin(phase * 1.7),
+            h_ / 2 + 0.42 * h_ * np.sin(phase),
+            d / 2 + 0.42 * d * np.cos(phase * 1.3),
+        ])
+        dist = np.linalg.norm(positions[:, None, :] - path, axis=2)
+        samples = np.clip(1.0 - dist / self.p["radius"], 0, 1) ** 1.5
+        # Keep the head at full intensity; overlapping samples should not
+        # stack into bright spots where the comet turns back on itself.
+        samples[:, 1:] *= trail * (1 - age[1:])
+        glow = samples.max(axis=1)
+        hue = np.full_like(glow, self.p["hue"]) + glow * 0.08
+        return _hsv_to_rgb(hue, 1.0 - glow * 0.6, glow)
 
 
 class Breathe(Effect):

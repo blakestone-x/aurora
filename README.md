@@ -66,6 +66,8 @@ stop the server, run `Remove-Item Env:AURORA_SIMULATE` and restart.
   to metal. Set its slot, rotation offset, and flipped flag until the
   twin matches reality.
 - **Effects** rail: pick an effect, drag its parameters live.
+  Comet’s **Trail** controls the brightness of the fading path behind
+  the head. Set it to zero for just the moving point.
 - **Image / GIF**: drop a file. It's sampled across the fan wall as
   seen from the glass side. JPEGs follow the camera’s EXIF orientation.
   Transparent areas stay dark; partial

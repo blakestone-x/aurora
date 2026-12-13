@@ -34,3 +34,29 @@ def test_layout_round_trip(tmp_path):
     path = tmp_path / "layout.json"
     layout.save(path)
     assert Layout.load(path).to_dict() == layout.to_dict()
+
+
+def test_comet_trail_follows_the_path_without_lighting_the_background():
+    from aurora.layout import CASE
+
+    # Probe the head, two points it just passed, one ahead and a far corner.
+    def point(a):
+        return [CASE["w"] * (0.5 + 0.35 * np.sin(1.7 * a)),
+                CASE["h"] * (0.5 + 0.42 * np.sin(a)),
+                CASE["d"] * (0.5 + 0.42 * np.cos(1.3 * a))]
+
+    probes = np.array([point(0), point(-0.5), point(-1), point(0.5), [0, 0, 0]])
+    comet = EFFECTS["comet"](radius=60, trail=0)
+    head_only = comet.render(0, probes)
+    assert head_only.max(axis=1).tolist() == [255, 0, 0, 0, 0]
+
+    previous = 0
+    for trail in (0.5, 1):
+        comet.set_params({"trail": trail})
+        colors = comet.render(0, probes)
+        np.testing.assert_array_equal(colors[0], head_only[0])
+        _, recent, older, ahead, corner = colors.max(axis=1)
+        assert 255 > recent > older > 0
+        assert recent > previous
+        assert ahead == corner == 0
+        previous = recent
