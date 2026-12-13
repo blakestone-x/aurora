@@ -10,6 +10,7 @@ import { createRig } from './js/camera.js';
 import { connectWS } from './js/ws.js';
 import { createBridge } from './js/bridge.js';
 import { createPalette, createKeysOverlay } from './js/palette.js';
+import { masterControls } from './js/master.js';
 import { toast } from './js/toast.js';
 import * as ui from './js/ui.js';
 
@@ -51,7 +52,7 @@ async function loadState(build = true) {
     });
     ui.renderEffects(state, pickEffect);
     ui.renderParams(state, changeParam);
-    ui.renderMaster(state.master, setMasterField);
+    ui.renderMaster(state.master, master.change);
     bridge = createBridge($('#bridge-canvas'), state.layout, {
       onHover: (uid) => hoverUnit(uid, 'bridge'),
       onSelect: (uid) => selectUnit(uid),
@@ -96,36 +97,17 @@ async function changeParam(name, value) {
   });
 }
 
-// master: throttle slider drags to one POST per 120ms
-let masterQueue = null;
-let masterTimer = 0;
-function setMasterField(name, value) {
-  masterQueue = { ...(masterQueue ?? {}), [name]: value };
-  if (!masterTimer) masterTimer = setTimeout(flushMaster, 120);
-}
-async function flushMaster() {
-  masterTimer = 0;
-  const body = masterQueue;
-  masterQueue = null;
+// master: throttle slider drags and serialize them with preset changes.
+const master = masterControls(async (body) => {
   const r = await fetch('/api/master', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  const j = await r.json().catch(() => null);
-  if (j?.master && state) state.master = j.master;
-}
-
-async function setMaster(body) {
-  const r = await fetch('/api/master', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const j = await r.json().catch(() => null);
-  if (j?.master) {
-    if (state) state.master = j.master;
-    ui.updateMaster(j.master);
-  }
-}
+  if (!r.ok) throw new Error('master update failed');
+  const j = await r.json();
+  if (state) state.master = j.master;
+  ui.updateMaster(j.master);
+}, () => toast('master update failed', 'err', 'master'));
 
 async function patchUnit(patch, uid = selectedUid) {
   if (!uid) return;
@@ -169,14 +151,18 @@ async function savePreset() {
   const input = $('#preset-name');
   const name = input.value.trim();
   if (!name) { input.focus(); return; }
-  const r = await fetch('/api/presets', {
+  const r = await master.preset(() => fetch('/api/presets', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),
-  });
+  }), { saving: true });
+  if (!r) {
+    toast('preset not saved — retry Save', 'err', 'master');
+    return;
+  }
   if (r.ok) {
     input.value = '';
     toast(`preset saved — ${name}`, 'ok');
-    await loadPresets();
+    await loadPresets().catch(() => toast('preset list unavailable', 'err'));
   } else {
     const result = await r.json().catch(() => null);
     toast(result?.error ?? 'preset save failed', 'err');
@@ -185,7 +171,14 @@ async function savePreset() {
 }
 
 async function applyPreset(name) {
-  const r = await fetch(`/api/presets/${encodeURIComponent(name)}/apply`, { method: 'POST' });
+  const r = await master.preset(
+    () => fetch(`/api/presets/${encodeURIComponent(name)}/apply`, { method: 'POST' }),
+    { refresh: () => loadState(false) },
+  );
+  if (!r) {
+    toast('could not confirm preset — check connection', 'err');
+    return;
+  }
   if (!r.ok) {
     const result = await r.json().catch(() => null);
     toast(`${name}: ${result?.error ?? 'preset unavailable'}`, 'err');
@@ -193,7 +186,6 @@ async function applyPreset(name) {
     return;
   }
   toast(`preset applied — ${name}`, 'ok');
-  await loadState(false);
   ui.renderEffects(state, pickEffect);
   ui.renderParams(state, changeParam);
 }
@@ -423,7 +415,7 @@ function paletteActions() {
   for (const pct of [25, 50, 75, 100]) {
     a.push({
       label: `master: brightness ${pct} %`, k: 'master',
-      run: () => setMaster({ brightness: pct / 100 }),
+      run: () => master.flush({ brightness: pct / 100 }),
     });
   }
   return a;
