@@ -240,7 +240,7 @@ def decode_image(data: bytes, max_dim: int = 128,
     """Decode an image/GIF to downscaled RGB frames. We only ever sample
     ~a hundred LED positions, so full resolution is wasted memory."""
     from io import BytesIO
-    from PIL import Image, ImageSequence
+    from PIL import Image, ImageOps, ImageSequence
     img = Image.open(BytesIO(data))
     frames = []
     for frame in ImageSequence.Iterator(img):
@@ -253,6 +253,10 @@ def decode_image(data: bytes, max_dim: int = 128,
         else:
             f = frame.convert("RGB")
         f.thumbnail((max_dim, max_dim))
+        if img.format == "JPEG":
+            # Phone cameras often store portrait photos sideways. Rotate or
+            # mirror the small thumbnail, not another full-size camera image.
+            f = ImageOps.exif_transpose(f)
         frames.append(np.asarray(f))
         if len(frames) >= max_frames:
             break

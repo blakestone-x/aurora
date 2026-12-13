@@ -67,7 +67,8 @@ stop the server, run `Remove-Item Env:AURORA_SIMULATE` and restart.
   twin matches reality.
 - **Effects** rail: pick an effect, drag its parameters live.
 - **Image / GIF**: drop a file. It's sampled across the fan wall as
-  seen from the glass side. Transparent areas stay dark; partial
+  seen from the glass side. JPEGs follow the camera’s EXIF orientation.
+  Transparent areas stay dark; partial
   opacity dims the color. Each GIF upload starts at frame one and
   loops at the selected GIF fps.
 - **F**: show mode (chrome hides, viewport only).
