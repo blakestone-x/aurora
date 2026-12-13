@@ -178,7 +178,9 @@ async function savePreset() {
     toast(`preset saved — ${name}`, 'ok');
     await loadPresets();
   } else {
-    toast('preset save failed', 'err');
+    const result = await r.json().catch(() => null);
+    toast(result?.error ?? 'preset save failed', 'err');
+    input.focus();
   }
 }
 

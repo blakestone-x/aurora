@@ -105,6 +105,11 @@ effect over `AURORA_FADE_MS` (default 400; `0` disables). Switching to
 written atomically to `data/settings.json` on every change and restored
 on boot. Presets live in `data/presets.json`. Both are gitignored.
 
+**Preset names** are trimmed and case-sensitive. Use 1–40 ASCII letters,
+digits, spaces, underscores, periods or hyphens (not `.` or `..` alone).
+Saving the same name updates that preset. Invalid names return HTTP 400
+without changing any preset, rather than silently removing characters.
+
 **Image presets** save settings, not the uploaded file. They use the latest
 image or GIF in this server session. After a restart, upload the file again
 before applying the preset. Until then, choosing Image / GIF or applying

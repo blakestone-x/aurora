@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from .bridge import Bridge, SIMULATE
 from .engine import Engine
 from .effects import catalog
 from .layout import Layout, SLOTS
+from .presets import preset_name
 
 log = logging.getLogger("aurora.server")
 
@@ -197,13 +197,10 @@ async def list_presets():
 
 @app.post("/api/presets")
 async def save_preset(body: dict):
-    # name doubles as a URL path segment in apply/delete: restrict its
-    # charset so every saved preset stays addressable
-    name = re.sub(r"[^A-Za-z0-9 _.\-]", "", str(body.get("name") or ""))
-    name = name.strip()[:40]
-    if not name:
-        return JSONResponse({"ok": False, "error": "name required"},
-                            status_code=400)
+    try:
+        name = preset_name(body.get("name"))
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     cur = engine.current()
     presets = _read_json(PRESETS_PATH, {})
     presets[name] = {"effect": cur["effect"], "params": cur["params"],
