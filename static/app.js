@@ -122,6 +122,7 @@ async function patchUnit(patch, uid = selectedUid) {
   });
   await loadState(false);
   buildUnits(vp.scene, state.layout);
+  bridge?.setLayout(state.layout);
   ui.buildTree(state.layout, {
     onHover: (uid) => hoverUnit(uid, 'tree'),
     onSelect: (uid) => selectUnit(uid),

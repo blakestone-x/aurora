@@ -15,10 +15,12 @@ export function createBridge(canvas, layout, { onHover, onSelect } = {}) {
   const groups = []; // { label, start, count }
   const units = [];  // { uid, start, count }
   let channels = 0;
-  {
+  function setLayout(next) {
+    // Calibration can split or merge groups without changing engine order.
+    groups.length = units.length = 0;
     let idx = 0;
     let cur = null;
-    for (const u of layout.units) {
+    for (const u of next.units) {
       const label = GROUP_LABELS[u.slot.split('-')[0]] ?? u.slot.toUpperCase();
       if (!cur || cur.label !== label) groups.push(cur = { label, start: idx, count: 0 });
       units.push({ uid: u.uid, start: idx, count: u.led_ids.length });
@@ -26,9 +28,11 @@ export function createBridge(canvas, layout, { onHover, onSelect } = {}) {
       idx += u.led_ids.length;
     }
     channels = idx;
+    if (spans) refresh();
   }
 
   let latest = null;    // Uint8Array | number[]
+  let pointerX = null;
   let hoverUid = null;  // pointer over the bridge itself
   let extUid = null;    // hover mirrored from tree / 3D
   let cssW = 2, cssH = 2, dpr = 1;
@@ -41,11 +45,10 @@ export function createBridge(canvas, layout, { onHover, onSelect } = {}) {
     dpr = Math.min(devicePixelRatio || 1, 2);
     canvas.width = Math.round(cssW * dpr);
     canvas.height = Math.round(cssH * dpr);
-    layoutChannels();
-    draw();
+    refresh();
   }
 
-  function layoutChannels() {
+  function refresh() {
     const padX = 12;
     const gap = cssW >= 900 ? 10 : cssW >= 560 ? 6 : 3;
     const inner = Math.max(channels, cssW - padX * 2 - gap * (groups.length - 1));
@@ -58,6 +61,8 @@ export function createBridge(canvas, layout, { onHover, onSelect } = {}) {
       spans.x.push(x);
       x += slot;
     }
+    if (pointerX != null) updateHover(pointerX);
+    draw();
   }
 
   function unitSpan(u) {
@@ -142,16 +147,21 @@ export function createBridge(canvas, layout, { onHover, onSelect } = {}) {
     return null;
   }
 
-  canvas.addEventListener('pointermove', (e) => {
-    const uid = unitAt(e.offsetX);
+  function updateHover(x) {
+    pointerX = x;
+    const uid = unitAt(x);
     if (uid !== hoverUid) {
       hoverUid = uid;
       canvas.style.cursor = uid ? 'pointer' : '';
       onHover?.(uid);
-      draw();
+      return true;
     }
+  }
+  canvas.addEventListener('pointermove', (e) => {
+    if (updateHover(e.offsetX)) draw();
   });
   canvas.addEventListener('pointerleave', () => {
+    pointerX = null;
     if (hoverUid) {
       hoverUid = null;
       canvas.style.cursor = '';
@@ -161,6 +171,7 @@ export function createBridge(canvas, layout, { onHover, onSelect } = {}) {
   });
   canvas.addEventListener('click', () => { if (hoverUid) onSelect?.(hoverUid); });
 
+  setLayout(layout);
   new ResizeObserver(setSize).observe(canvas.parentElement);
   setSize();
 
@@ -168,6 +179,7 @@ export function createBridge(canvas, layout, { onHover, onSelect } = {}) {
     frame(colors) { latest = colors; draw(); },
     setHover(uid) { if (uid !== extUid) { extUid = uid; draw(); } },
     resize: setSize,
-    channels,
+    setLayout,
+    get channels() { return channels; },
   };
 }
