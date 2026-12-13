@@ -21,6 +21,7 @@ const reducedMotion = () =>
 let state = null;         // /api/state payload
 let presets = [];         // /api/presets payload
 let selectedUid = null;
+const pendingRotations = new Map(); // uid → { angle, timer }
 let hoveredUid = null;
 let identifyTimer = null;
 let showMode = false;
@@ -34,6 +35,11 @@ let bridge = null;
 async function loadState(build = true) {
   const r = await fetch('/api/state');
   state = await r.json();
+  // A different unit can finish saving while a keyboard nudge is pending.
+  for (const unit of state.layout.units) {
+    const pending = pendingRotations.get(unit.uid);
+    if (pending) unit.rotation_deg = pending.angle;
+  }
   if (build) {
     buildEnvironment(vp.scene, state.layout.case);
     buildUnits(vp.scene, state.layout);
@@ -121,11 +127,16 @@ async function setMaster(body) {
   }
 }
 
-async function patchUnit(patch) {
-  if (!selectedUid) return;
+async function patchUnit(patch, uid = selectedUid) {
+  if (!uid) return;
+  // A direct edit of the rotation field supersedes earlier arrow presses.
+  if (patch.rotation_deg != null) {
+    clearTimeout(pendingRotations.get(uid)?.timer);
+    pendingRotations.delete(uid);
+  }
   const r = await fetch('/api/layout/unit', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ uid: selectedUid, ...patch }),
+    body: JSON.stringify({ uid, ...patch }),
   });
   await loadState(false);
   buildUnits(vp.scene, state.layout);
@@ -135,7 +146,7 @@ async function patchUnit(patch) {
   });
   setSelected(selectedUid);
   ui.setTreeSelected(selectedUid);
-  ui.renderUnitEditor(state, selectedUid, { onPatch: patchUnit, onIdentify: identify });
+  if (uid === selectedUid) renderSelection(uid);
   if (r.ok) toast('layout saved', 'ok', 'layout');
 }
 
@@ -208,13 +219,17 @@ function selectUnit(uid) {
   selectedUid = uid;
   setSelected(uid);
   ui.setTreeSelected(uid);
+  renderSelection(uid);
+  if (uid) identify(uid);
+}
+
+function renderSelection(uid) {
   ui.renderUnitEditor(state, uid, { onPatch: patchUnit, onIdentify: identify });
   const readout = $('#readout');
-  if (uid) {
-    const unit = state.layout.units.find((u) => u.uid === uid);
+  const unit = state.layout.units.find((u) => u.uid === uid);
+  if (unit) {
     readout.innerHTML = ui.readoutHTML(unit, state.layout.slots[unit.slot][0]);
     readout.hidden = false;
-    identify(uid);
   } else {
     readout.hidden = true;
   }
@@ -451,13 +466,14 @@ addEventListener('keydown', (e) => {
     const delta = (e.key === 'ArrowLeft' || e.key === 'ArrowDown') ? -5 : 5;
     // accumulate locally; PATCH once the key settles — auto-repeat would
     // otherwise fire a POST + full scene rebuild per repeat
-    unit.rotation_deg = ((unit.rotation_deg + delta) % 360 + 360) % 360;
-    clearTimeout(rotNudgeTimer);
-    rotNudgeTimer = setTimeout(
-      () => patchUnit({ rotation_deg: unit.rotation_deg }), 180);
+    const uid = unit.uid;
+    const angle = ((unit.rotation_deg + delta) % 360 + 360) % 360;
+    unit.rotation_deg = angle;
+    clearTimeout(pendingRotations.get(uid)?.timer);
+    const timer = setTimeout(() => patchUnit({ rotation_deg: angle }, uid), 180);
+    pendingRotations.set(uid, { angle, timer });
   }
 });
-let rotNudgeTimer = 0;
 
 // ---------------------------------------------------------------- WS stream
 connectWS({
