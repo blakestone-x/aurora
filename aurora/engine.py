@@ -119,6 +119,11 @@ class Engine:
                 else:
                     self._fade_snap = None
                 self._effect = new
+            if name == "off":
+                # Explicit Off cancels calibration too, including a sweep
+                # hidden by identify. Later calibration still works while off.
+                self._identify_uid = None
+                self._sweep_start = None
             if name == "off" and self._fade_snap is None:
                 # immediate off (no fade running): hand back to iCUE now;
                 # a fade-out releases from the loop when it completes

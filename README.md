@@ -71,7 +71,9 @@ stop the server, run `Remove-Item Env:AURORA_SIMULATE` and restart.
   opacity dims the color. Each GIF upload starts at frame one and
   loops at the selected GIF fps.
 - **F**: show mode (chrome hides, viewport only).
-- **Off** effect releases control back to iCUE.
+- **Off** cancels any active identify blink or sweep and releases control
+  back to iCUE after the fade. You can still start a new blink or sweep
+  while the show is off.
 
 ## HTTP API
 
