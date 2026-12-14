@@ -174,10 +174,16 @@ class Engine:
             self._image_panel = self._effect = panel
         return True
 
-    def identify(self, uid: str, seconds: float = 6.0):
+    def _unit_leds(self, uid: str | None) -> list[int] | None:
+        return next((u.led_ids for u in self.layout.units if u.uid == uid), None)
+
+    def identify(self, uid: str, seconds: float = 6.0) -> bool:
         with self._lock:
+            if not self._unit_leds(uid):
+                return False
             self._identify_uid = uid
             self._identify_until = _now() + seconds
+            return True
 
     def sweep(self, per_unit: float = 3.0):
         """Light each unit solid white in chain order, one at a time."""
@@ -295,7 +301,11 @@ class Engine:
             return
         self._last_hw_ids = hw_ids
         with self._lock:
+            target = self._unit_leds(self._identify_uid)
             changed = self.layout.rebind_led_ids(hw_ids)
+            # Fan numbers can disappear or be reused when the chain changes.
+            if changed and target != self._unit_leds(self._identify_uid):
+                self._identify_uid = None
             self._positions = np.array(self.layout.all_led_positions())
             self._led_ids = self.layout.all_led_ids()
         if changed:

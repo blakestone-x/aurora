@@ -167,7 +167,8 @@ async def patch_unit(patch: dict):
 
 @app.post("/api/identify/{uid}")
 async def identify(uid: str):
-    engine.identify(uid)
+    if not engine.identify(uid):
+        return JSONResponse({"ok": False, "error": "unknown unit"}, status_code=404)
     return {"ok": True}
 
 
