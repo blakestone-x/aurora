@@ -270,6 +270,10 @@ export function renderParams(state, onChange) {
 }
 
 // ---------------------------------------------------------------- unit editor
+// The stream can report an overlay before the editor opens or while a
+// calibration edit rebuilds it. Keep the active identify target, not a timer.
+let identifyingUid = null;
+
 export function renderUnitEditor(state, uid, { onPatch, onIdentify }) {
   const box = $('#unit');
   const unit = state.layout.units.find((u) => u.uid === uid);
@@ -293,12 +297,24 @@ export function renderUnitEditor(state, uid, { onPatch, onIdentify }) {
     if (Number.isFinite(v)) onPatch({ rotation_deg: v });
   };
   $('#u-flip').onchange = (e) => onPatch({ flipped: e.target.checked });
-  $('#identify-btn').onclick = () => onIdentify(unit.uid);
+  const btn = $('#identify-btn');
+  btn.dataset.uid = unit.uid;
+  btn.onclick = () => onIdentify(unit.uid);
+  syncIdentify(btn);
 }
 
-export function markIdentify(active) {
-  const btn = $('#identify-btn');
-  if (btn) btn.classList.toggle('identifying', active);
+function syncIdentify(btn) {
+  if (!btn) return;
+  const active = identifyingUid === btn.dataset.uid;
+  btn.classList.toggle('identifying', active);
+}
+
+export function setOverlay(uid, mode) {
+  identifyingUid = mode === 'sweep' ? null : uid;
+  syncIdentify($('#identify-btn'));
+  const tag = $('#overlay-tag');
+  tag.textContent = uid ? `${mode === 'sweep' ? 'SWEEP' : 'IDENTIFY'} · ${uid}` : '';
+  tag.style.display = uid ? 'block' : 'none';
 }
 
 // ---------------------------------------------------------------- readout

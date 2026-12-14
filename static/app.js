@@ -24,7 +24,6 @@ let presets = [];         // /api/presets payload
 let selectedUid = null;
 const pendingRotations = new Map(); // uid → { angle, timer }
 let hoveredUid = null;
-let identifyTimer = null;
 let showMode = false;
 
 const canvas = $('#scene');
@@ -134,10 +133,11 @@ async function patchUnit(patch, uid = selectedUid) {
 }
 
 async function identify(uid) {
-  await fetch(`/api/identify/${uid}`, { method: 'POST' });
-  ui.markIdentify(true);
-  clearTimeout(identifyTimer);
-  identifyTimer = setTimeout(() => ui.markIdentify(false), 6000);
+  try {
+    const r = await fetch(`/api/identify/${uid}`, { method: 'POST' });
+    if (r.ok) return;
+  } catch { /* Show the same feedback when the server is unreachable. */ }
+  toast(`could not identify ${uid}`, 'err');
 }
 
 function runSweep() {
@@ -473,15 +473,7 @@ addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------- WS stream
 connectWS({
   onFrame: (colors) => { applyFrame(colors); bridge?.frame(colors); },
-  onOverlay: (uid, mode) => {
-    const tag = $('#overlay-tag');
-    if (uid) {
-      tag.textContent = `${mode === 'sweep' ? 'SWEEP' : 'IDENTIFY'} · ${uid}`;
-      tag.style.display = 'block';
-    } else {
-      tag.style.display = 'none';
-    }
-  },
+  onOverlay: ui.setOverlay,
   onMeta: (meta) => {
     if (meta.bridge) ui.setBridgeStatus(meta.bridge, totalLeds());
     if (meta.telemetry) ui.setTelemetry(meta.telemetry);
@@ -498,7 +490,10 @@ connectWS({
   },
   onStatus: (s) => {
     ui.setWsBanner(s === 'reconnecting');
-    if (s === 'reconnecting') ui.setWsRate(null);
+    if (s === 'reconnecting') {
+      ui.setWsRate(null);
+      ui.setOverlay(null, null);
+    }
   },
   onRate: (rate) => ui.setWsRate(rate),
 });
