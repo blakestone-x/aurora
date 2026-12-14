@@ -16,7 +16,7 @@ from .bridge import Bridge, SIMULATE
 from .engine import Engine
 from .effects import catalog
 from .layout import Layout, SLOTS
-from .presets import preset_name
+from .presets import PresetReadError, preset_name, read_presets
 
 log = logging.getLogger("aurora.server")
 
@@ -185,13 +185,22 @@ async def upload_image(file: UploadFile):
 
 
 # -- presets ------------------------------------------------------------------
+@app.exception_handler(PresetReadError)
+async def preset_read_error(request, exc):
+    log.warning("Unable to load %s; leaving presets untouched", PRESETS_PATH)
+    return JSONResponse({
+        "ok": False,
+        "error": "Can't read presets.json. Check file access or restore a backup, then reload.",
+    }, status_code=503)
+
+
 def _preset_payload(name: str, data: dict) -> dict:
     return {"name": name, **data}
 
 
 @app.get("/api/presets")
 async def list_presets():
-    presets = _read_json(PRESETS_PATH, {})
+    presets = read_presets(PRESETS_PATH)
     return {"presets": [_preset_payload(n, p) for n, p in presets.items()]}
 
 
@@ -202,7 +211,7 @@ async def save_preset(body: dict):
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     cur = engine.current()
-    presets = _read_json(PRESETS_PATH, {})
+    presets = read_presets(PRESETS_PATH)
     presets[name] = {"effect": cur["effect"], "params": cur["params"],
                      "master": engine.master}
     _atomic_write_json(PRESETS_PATH, presets)
@@ -211,7 +220,7 @@ async def save_preset(body: dict):
 
 @app.post("/api/presets/{name}/apply")
 async def apply_preset(name: str):
-    presets = _read_json(PRESETS_PATH, {})
+    presets = read_presets(PRESETS_PATH)
     p = presets.get(name)
     if not p:
         return JSONResponse({"ok": False, "error": "unknown preset"},
@@ -227,7 +236,7 @@ async def apply_preset(name: str):
 
 @app.delete("/api/presets/{name}")
 async def delete_preset(name: str):
-    presets = _read_json(PRESETS_PATH, {})
+    presets = read_presets(PRESETS_PATH)
     if name not in presets:
         return JSONResponse({"ok": False, "error": "unknown preset"},
                             status_code=404)

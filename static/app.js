@@ -63,8 +63,14 @@ async function loadState(build = true) {
 }
 
 async function loadPresets() {
-  const r = await fetch('/api/presets');
-  presets = (await r.json()).presets ?? [];
+  const r = await fetch('/api/presets').catch(() => null);
+  const result = await r?.json().catch(() => null);
+  if (!r?.ok || !Array.isArray(result?.presets)) {
+    presets = [];
+    $('#preset-list').textContent = result?.error ?? 'Preset list unavailable. Reload to retry.';
+    return;
+  }
+  presets = result.presets;
   ui.renderPresets(presets, { onApply: applyPreset, onDelete: deletePreset });
 }
 
@@ -192,7 +198,12 @@ async function applyPreset(name) {
 }
 
 async function deletePreset(name) {
-  await fetch(`/api/presets/${encodeURIComponent(name)}`, { method: 'DELETE' });
+  const r = await fetch(`/api/presets/${encodeURIComponent(name)}`, { method: 'DELETE' })
+    .catch(() => null);
+  if (!r?.ok) {
+    const result = await r?.json().catch(() => null);
+    toast(result?.error ?? 'Could not confirm preset deletion.', 'err');
+  }
   await loadPresets();
 }
 
