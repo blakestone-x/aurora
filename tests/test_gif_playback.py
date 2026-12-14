@@ -49,3 +49,23 @@ def test_image_requires_an_upload_and_survives_effect_switches():
     assert engine.set_effect("image", {"fps": 5})
     assert engine.current()["params"]["fps"] == 5
     assert engine._effect.render(0, np.zeros((1, 3)))[0].tolist() == [255, 0, 0]
+
+
+def test_gif_speed_changes_keep_fractional_playback_position():
+    engine = Engine(SimpleNamespace(), Layout.default_from_led_ids(list(range(1, 9))))
+    assert engine.load_image(animation())
+    engine.set_params({"fps": 4})
+
+    def pixel(t):
+        return engine._effect.render(t, np.zeros((1, 3)))[0].tolist()
+
+    red, green, blue = [255, 0, 0], [0, 255, 0], [0, 0, 255]
+    assert pixel(100) == red
+    assert pixel(103.375) == green  # 13.5 frames into playback
+    engine.set_params({"fps": 2})
+    assert pixel(103.375) == green
+    assert pixel(103.5) == green
+    assert pixel(103.625) == blue  # remaining half-frame takes 250 ms
+    assert engine.set_effect("image", {"fps": 8})
+    assert pixel(103.625) == blue
+    assert pixel(103.75) == red

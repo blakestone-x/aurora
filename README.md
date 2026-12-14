@@ -72,7 +72,7 @@ stop the server, run `Remove-Item Env:AURORA_SIMULATE` and restart.
   seen from the glass side. JPEGs follow the camera’s EXIF orientation.
   Transparent areas stay dark; partial
   opacity dims the color. Each GIF upload starts at frame one and
-  loops at the selected GIF fps.
+  loops at the selected GIF fps. Changing speed keeps your place in the loop.
 - **F**: show mode (chrome hides, viewport only).
 - **Off** cancels any active identify blink or sweep and releases control
   back to iCUE after the fade. You can still start a new blink or sweep

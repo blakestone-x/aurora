@@ -211,7 +211,9 @@ class ImagePanel(Effect):
         super().__init__(**kwargs)
         self.frames: list[np.ndarray] = []   # each (H, W, 3) uint8
         self.view = "side"
-        self._started_at: float | None = None
+        self._anchor_time: float | None = None
+        self._anchor_frame = 0.0
+        self._playback_fps = self.p["fps"]
 
     def render(self, t, positions):
         n = positions.shape[0]
@@ -219,10 +221,17 @@ class ImagePanel(Effect):
             return np.zeros((n, 3), dtype=np.uint8)
         # t is engine uptime. Anchor each upload to its first rendered frame,
         # not the time the server started (or the upload began decoding).
-        if self._started_at is None:
-            self._started_at = t
-        elapsed = t - self._started_at
-        frame = self.frames[int(elapsed * self.p["fps"]) % len(self.frames)]
+        fps = self.p["fps"]
+        if self._anchor_time is None:
+            self._anchor_time = t
+        position = self._anchor_frame + (t - self._anchor_time) * self._playback_fps
+        if fps != self._playback_fps:
+            # Change speed from this render onward, keeping even the fraction
+            # of the current frame already played at the previous speed.
+            self._anchor_frame = position % len(self.frames)
+            self._anchor_time = t
+            self._playback_fps = fps
+        frame = self.frames[int(position) % len(self.frames)]
         fh, fw = frame.shape[:2]
         if self.view == "front":
             u = positions[:, 0] / CASE["w"]
