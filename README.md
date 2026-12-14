@@ -93,7 +93,7 @@ All control is REST; the WebSocket is a one-way preview stream.
 | `/api/sweep` | POST | `{per_unit?: 1..10}` | Light each unit white in chain order |
 | `/api/image` | POST | multipart `file` | Upload image/GIF for the `image` effect. 400 on bad data |
 | `/api/presets` | GET | — | `{presets: [{name, effect, params, master}]}` |
-| `/api/presets` | POST | `{name}` | Save the current effect + params + master as a preset |
+| `/api/presets` | POST | `{name, createOnly?: boolean}` | Save the current effect + params + master as a preset |
 | `/api/presets/{name}/apply` | POST | — | Apply a preset. 404 on unknown name. 409 if an image upload is required |
 | `/api/presets/{name}` | DELETE | — | Delete a preset. 404 on unknown name |
 
@@ -107,7 +107,10 @@ on boot. Presets live in `data/presets.json`. Both are gitignored.
 
 **Preset names** are trimmed and case-sensitive. Use 1–40 ASCII letters,
 digits, spaces, underscores, periods or hyphens (not `.` or `..` alone).
-Saving the same name updates that preset. Invalid names return HTTP 400
+The console asks before replacing a saved look. Cancel to keep it and
+enter a different name. API clients can send `"createOnly": true` to receive
+HTTP 409 without writing if the name exists. Omitting it still updates
+an existing preset. Invalid names return HTTP 400
 without changing any preset, rather than silently removing characters.
 
 If Aurora cannot read the preset file (for example, truncated JSON), preset

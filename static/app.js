@@ -11,6 +11,7 @@ import { connectWS } from './js/ws.js';
 import { createBridge } from './js/bridge.js';
 import { createPalette, createKeysOverlay } from './js/palette.js';
 import { masterControls } from './js/master.js';
+import { saveLook } from './js/presets.js';
 import { toast } from './js/toast.js';
 import * as ui from './js/ui.js';
 
@@ -158,16 +159,14 @@ async function savePreset() {
   const input = $('#preset-name');
   const name = input.value.trim();
   if (!name) { input.focus(); return; }
-  const r = await master.preset(() => fetch('/api/presets', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name }),
-  }), { saving: true });
+  const r = await master.preset(() => saveLook(name), { saving: true });
+  if (r === undefined) { input.focus(); input.select(); return; } // declined replacement
   if (!r) {
     toast('preset not saved — retry Save', 'err', 'master');
     return;
   }
   if (r.ok) {
-    input.value = '';
+    if (input.value.trim() === name) input.value = '';
     toast(`preset saved — ${name}`, 'ok');
     await loadPresets().catch(() => toast('preset list unavailable', 'err'));
   } else {

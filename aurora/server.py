@@ -211,8 +211,11 @@ async def save_preset(body: dict):
         name = preset_name(body.get("name"))
     except ValueError as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
-    cur = engine.current()
     presets = read_presets(PRESETS_PATH)
+    if body.get("createOnly") and name in presets:
+        return JSONResponse({"ok": False, "error": "Preset already exists."},
+                            status_code=409)
+    cur = engine.current()
     presets[name] = {"effect": cur["effect"], "params": cur["params"],
                      "master": engine.master}
     _atomic_write_json(PRESETS_PATH, presets)
