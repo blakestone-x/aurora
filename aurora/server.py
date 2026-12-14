@@ -92,6 +92,8 @@ def _restore_settings() -> None:
     if effect == "image":
         # image frames are never persisted: restoring "image" would seize
         # exclusive control and push solid black until someone intervenes
+        if isinstance(params, dict):
+            engine.restore_image_params(params)
         effect, params = "wavefront", None
     if effect:
         engine.set_effect(effect, params, fade=False)
@@ -182,6 +184,8 @@ async def sweep(body: dict | None = None):
 async def upload_image(file: UploadFile):
     data = await file.read()
     ok = engine.load_image(data)
+    if ok:
+        _save_settings()
     return JSONResponse({"ok": ok}, status_code=200 if ok else 400)
 
 

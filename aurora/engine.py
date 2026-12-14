@@ -157,6 +157,11 @@ class Engine:
         with self._lock:
             return {"effect": self._effect.name, "params": dict(self._effect.p)}
 
+    def restore_image_params(self, params: dict):
+        """Prime the next upload without activating an empty panel."""
+        with self._lock:
+            self._image_panel.set_params(params)
+
     def load_image(self, data: bytes) -> bool:
         try:
             frames = decode_image(data)   # heavy work OUTSIDE the render lock

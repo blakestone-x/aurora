@@ -103,7 +103,10 @@ effect over `AURORA_FADE_MS` (default 400; `0` disables). Switching to
 
 **Persistence:** the active effect, its params, and the master stage are
 written atomically to `data/settings.json` on every change and restored
-on boot. Presets live in `data/presets.json`. Both are gitignored.
+on boot. If Image / GIF was active at shutdown, Aurora starts on Wavefront
+and keeps the image brightness and GIF fps ready for the next upload.
+Uploaded pixels stay in memory only. Presets live in `data/presets.json`.
+Both files are gitignored.
 
 **Preset names** are trimmed and case-sensitive. Use 1–40 ASCII letters,
 digits, spaces, underscores, periods or hyphens (not `.` or `..` alone).
