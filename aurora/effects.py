@@ -229,8 +229,11 @@ class ImagePanel(Effect):
         else:
             u = positions[:, 2] / CASE["d"]  # front panel (z+) = image right
         v = 1.0 - positions[:, 1] / CASE["h"]       # top of case = top of image
-        xi = np.clip((u * (fw - 1)).astype(int), 0, fw - 1)
-        yi = np.clip((v * (fh - 1)).astype(int), 0, fh - 1)
+        # Each pixel covers 1/width by 1/height of the wall. Scaling by
+        # size - 1 before truncation would reserve the final row and
+        # column for LEDs exactly on the case boundary or beyond it.
+        xi = np.clip((u * fw).astype(int), 0, fw - 1)
+        yi = np.clip((v * fh).astype(int), 0, fh - 1)
         out = frame[yi, xi].astype(float) * self.p["brightness"]
         return out.astype(np.uint8)
 
