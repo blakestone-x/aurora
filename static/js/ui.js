@@ -5,7 +5,8 @@ const $ = (s) => document.querySelector(s);
 export function fmtValue(spec, value) {
   const v = Number(value);
   const step = Number(spec?.step ?? 1);
-  const dec = step >= 1 ? 0 : step >= 0.1 ? 1 : 2;
+  // Quarter turns need two digits even though the step exceeds 0.1.
+  const dec = String(step).split('.')[1]?.length ?? 0;
   let unit = '';
   const label = spec?.label ?? '';
   if (/\(deg\)/i.test(label)) unit = '°';

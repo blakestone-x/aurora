@@ -60,3 +60,11 @@ def test_comet_trail_follows_the_path_without_lighting_the_background():
         assert recent > previous
         assert ahead == corner == 0
         previous = recent
+
+
+def test_default_values_are_selectable_on_each_slider():
+    # Range inputs snap to min + n * step, even on initial render.
+    for effect in catalog():
+        for name, spec in effect["params"].items():
+            n = (spec["default"] - spec["min"]) / spec["step"]
+            assert n == pytest.approx(round(n)), (effect["name"], name)

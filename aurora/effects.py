@@ -100,7 +100,7 @@ class Helix(Effect):
     params = {
         "speed":  {"min": 0.05, "max": 3.0, "step": 0.05, "default": 0.8, "label": "Speed"},
         "turns":  {"min": 0.5, "max": 5.0, "step": 0.25, "default": 2.0, "label": "Turns"},
-        "width":  {"min": 0.05, "max": 0.6, "step": 0.05, "default": 0.22, "label": "Strand width"},
+        "width":  {"min": 0.05, "max": 0.6, "step": 0.01, "default": 0.22, "label": "Strand width"},
         "hue":    {"min": 0.0, "max": 1.0, "step": 0.02, "default": 0.52, "label": "Hue A"},
         "hue2":   {"min": 0.0, "max": 1.0, "step": 0.02, "default": 0.86, "label": "Hue B"},
     }
@@ -183,7 +183,7 @@ class Breathe(Effect):
     params = {
         "speed": {"min": 0.05, "max": 1.5, "step": 0.05, "default": 0.25, "label": "Speed"},
         "hue":   {"min": 0.0, "max": 1.0, "step": 0.02, "default": 0.52, "label": "Hue"},
-        "floor": {"min": 0.0, "max": 0.6, "step": 0.05, "default": 0.08, "label": "Min brightness"},
+        "floor": {"min": 0.0, "max": 0.6, "step": 0.01, "default": 0.08, "label": "Min brightness"},
     }
 
     def render(self, t, positions):
