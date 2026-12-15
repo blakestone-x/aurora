@@ -157,6 +157,11 @@ class Engine:
         with self._lock:
             return {"effect": self._effect.name, "params": dict(self._effect.p)}
 
+    def image_params(self) -> dict:
+        """Snapshot only controls, even when another effect is active."""
+        with self._lock:
+            return dict(self._image_panel.p)
+
     def restore_image_params(self, params: dict):
         """Prime the next upload without activating an empty panel."""
         with self._lock:

@@ -53,3 +53,27 @@ assert client.post("/api/effect/image").status_code == 409
 assert upload().is_success
 assert state()["engine"]["params"] == {"brightness": 0.4, "fps": 7}
 """)
+    # Change effects before closing. Master edits on the next boot must
+    # not discard the inactive panel's controls either.
+    session("""
+assert state()["engine"]["effect"] == "wavefront"
+assert upload().is_success
+assert client.post("/api/params", json={"brightness": 0.6, "fps": 9}).is_success
+assert client.post("/api/effect/plasma", json={"speed": 0.8}).is_success
+import json
+saved = json.loads(server.SETTINGS_PATH.read_bytes())
+assert set(saved) == {"effect", "params", "master", "image_params"}
+assert saved["image_params"] == {"brightness": 0.6, "fps": 9}
+""")
+    session("""
+assert state()["engine"]["effect"] == "plasma"
+assert state()["engine"]["params"]["speed"] == 0.8
+assert client.post("/api/effect/image").status_code == 409
+assert client.post("/api/master", json={"brightness": 0.25}).is_success
+""")
+    session("""
+assert state()["master"]["brightness"] == 0.25
+assert client.post("/api/effect/image").status_code == 409
+assert upload().is_success
+assert state()["engine"]["params"] == {"brightness": 0.6, "fps": 9}, state()["engine"]
+""")

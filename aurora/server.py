@@ -73,12 +73,11 @@ def _read_json(path: Path, fallback):
 
 
 def _save_settings() -> None:
-    cur = engine.current()
-    _atomic_write_json(SETTINGS_PATH, {
-        "effect": cur["effect"],
-        "params": cur["params"],
-        "master": engine.master,
-    })
+    settings = engine.current()
+    settings["master"] = engine.master
+    if settings["effect"] != "image":
+        settings["image_params"] = engine.image_params()
+    _atomic_write_json(SETTINGS_PATH, settings)
 
 
 def _restore_settings() -> None:
@@ -95,6 +94,8 @@ def _restore_settings() -> None:
         if isinstance(params, dict):
             engine.restore_image_params(params)
         effect, params = "wavefront", None
+    elif isinstance(s.get("image_params"), dict):
+        engine.restore_image_params(s["image_params"])
     if effect:
         engine.set_effect(effect, params, fade=False)
     log.info("restored settings: effect=%s master=%s", effect, engine.master)
