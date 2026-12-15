@@ -84,14 +84,19 @@ def _restore_settings() -> None:
     s = _read_json(SETTINGS_PATH, None)
     if not isinstance(s, dict):
         return
-    master = s.get("master") or {}
-    engine.set_master(master.get("brightness"), master.get("gamma"))
+    # Restore sections independently so one malformed field can't prevent
+    # startup or discard a valid selection (especially Off).
+    master = s.get("master")
+    if isinstance(master, dict):
+        engine.set_master(master.get("brightness"), master.get("gamma"))
     effect = str(s.get("effect") or "")
-    params = s.get("params") or None
+    params = s.get("params")
+    if not isinstance(params, dict):
+        params = None
     if effect == "image":
         # image frames are never persisted: restoring "image" would seize
         # exclusive control and push solid black until someone intervenes
-        if isinstance(params, dict):
+        if params is not None:
             engine.restore_image_params(params)
         effect, params = "wavefront", None
     elif isinstance(s.get("image_params"), dict):
