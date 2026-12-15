@@ -182,6 +182,9 @@ class Engine:
             panel.frames = frames
             panel.view = self._image_panel.view
             self._image_panel = self._effect = panel
+            # Uploads start immediately. Do not blend their first frames
+            # with a snapshot from an interrupted effect switch.
+            self._fade_snap = None
         return True
 
     def _unit_leds(self, uid: str | None) -> list[int] | None:

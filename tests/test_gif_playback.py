@@ -69,3 +69,25 @@ def test_gif_speed_changes_keep_fractional_playback_position():
     assert engine.set_effect("image", {"fps": 8})
     assert pixel(103.625) == blue
     assert pixel(103.75) == red
+
+
+def test_upload_mid_fade_sends_first_frame_without_old_effect(monkeypatch):
+    frames = []
+
+    def capture(pairs):
+        frames.append([rgb for _, rgb in pairs])
+
+    monkeypatch.setattr("aurora.engine._now", lambda: 100.0)
+    bridge = SimpleNamespace(push_frame=capture)
+    engine = Engine(bridge, Layout.default_from_led_ids(list(range(1, 9))))
+    engine._last_frame = np.full((8, 3), (0, 0, 255), dtype=np.uint8)
+    engine._fade_dur = 0.4
+    assert engine.set_effect("off")
+
+    # A failed upload must leave the existing fade to Off untouched.
+    assert not engine.load_image(b"not an image")
+    assert engine._fade_snap is not None
+    assert engine.load_image(animation())
+    monkeypatch.setattr(engine._stop, "is_set", iter([False, True]).__next__)
+    engine._run()
+    assert frames == [[(255, 0, 0)] * 8]
