@@ -306,8 +306,25 @@ export function renderUnitEditor(state, uid, { onPatch, onIdentify }) {
     box.innerHTML = '<p class="dim empty">click a unit in the viewport or the tree</p>';
     return;
   }
-  const slotOptions = Object.keys(state.layout.slots)
-    .map((s) => `<option ${s === unit.slot ? 'selected' : ''}>${s}</option>`).join('');
+  const moves = new Map();
+  const slotOptions = Object.keys(state.layout.slots).map((slot) => {
+    if (slot === unit.slot) return `<option selected>${slot}</option>`;
+    if (unit.kind === 'pump') {
+      if (slot !== 'pump') return '';
+      // Older layouts may have put the pump on a fan mount.
+      moves.set(slot, { slot });
+      return '<option>pump</option>';
+    }
+    if (slot === 'pump') return '';
+    const others = state.layout.units.filter((u) => u.slot === slot);
+    // No unique swap target on legacy layouts with overlapping fans.
+    if (others.length > 1 || others[0]?.kind === 'pump' || (others.length && unit.slot === 'pump')) {
+      return `<option disabled>${slot} (busy)</option>`;
+    }
+    const swapWith = others[0]?.uid ?? null;
+    moves.set(slot, { slot, swapWith });
+    return `<option value="${slot}">${slot}${swapWith ? ' ⇄ ' + escHTML(swapWith) : ''}</option>`;
+  }).join('');
   const [px, py, pz] = state.layout.slots[unit.slot][0];
   box.innerHTML = `
     <div class="row"><span class="uid">${unit.uid}</span><span class="val">${unit.led_ids.length} LED</span></div>
@@ -316,7 +333,11 @@ export function renderUnitEditor(state, uid, { onPatch, onIdentify }) {
     <div class="row"><span>rotation</span><input id="u-rot" type="number" step="5" value="${unit.rotation_deg}" aria-label="Ring rotation, degrees"></div>
     <div class="row"><span>flipped</span><input id="u-flip" type="checkbox" ${unit.flipped ? 'checked' : ''} aria-label="Ring direction flipped"></div>
     <button id="identify-btn" class="btn">IDENTIFY <span class="dim">LED 0 red · 1 green</span></button>`;
-  $('#u-slot').onchange = (e) => onPatch({ slot: e.target.value });
+  $('#u-slot').disabled = !moves.size;
+  $('#u-slot').onchange = (e) => {
+    const patch = moves.get(e.target.value);
+    if (patch) onPatch(patch);
+  };
   $('#u-rot').onchange = (e) => {
     const v = parseFloat(e.target.value);
     if (Number.isFinite(v)) onPatch({ rotation_deg: v });

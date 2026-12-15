@@ -1,8 +1,10 @@
 """Hub reconnects: exercise real reconciliation without an SDK or device."""
 from types import SimpleNamespace
 
+import pytest
+
 from aurora.engine import Engine
-from aurora.layout import Layout
+from aurora.layout import Layout, SlotConflict
 
 PUMP = list(range(0xB0001, 0xB0015))
 A = list(range(0xC0021, 0xC0029))
@@ -58,3 +60,33 @@ def test_same_mix_preserves_index_calibration_on_id_renumbering():
     assert layout.rebind_led_ids(C)
     assert layout.units[0].rotation_deg == 90
     assert layout.all_led_ids() == C
+
+
+def test_fan_swap_persists_both_mounts_without_moving_calibration(tmp_path):
+    layout = Layout.default_from_led_ids(A + B + PUMP)
+    layout.apply_patch({"uid": "fan-1", "rotation_deg": 45, "flipped": True})
+    assert layout.apply_patch({"uid": "fan-0", "slot": "top-2", "swapWith": "fan-1"})
+    path = tmp_path / "layout.json"
+    layout.save(path)
+    restored = Layout.load(path)
+    first, second, pump = restored.units
+    assert (first.slot, second.slot, pump.slot) == ("top-2", "top-1", "pump")
+    assert not first.flipped and first.rotation_deg == 0
+    assert second.flipped and second.rotation_deg == 45
+    assert restored.all_led_ids() == A + B + PUMP
+    assert restored.apply_patch({"uid": "fan-0", "slot": "wall-1", "swapWith": None})
+    assert (first.slot, second.slot) == ("wall-1", "top-1")
+
+
+def test_stale_or_ambiguous_mount_rejects_whole_patch():
+    layout = Layout.default_from_led_ids(A + B + C + PUMP)
+    for slot, target in [("top-2", "fan-2"), ("top-2", None), ("wall-1", "fan-1"),
+                         ("pump", "pump"), ("top-2", "fan-1")]:
+        if target == "fan-1" and slot == "top-2":
+            # Legacy direct moves can leave two fans in the same position.
+            layout.apply_patch({"uid": "fan-2", "slot": "top-2"})
+        before = layout.to_dict()
+        with pytest.raises(SlotConflict):
+            layout.apply_patch({"uid": "fan-0", "slot": slot, "swapWith": target,
+                                "rotation_deg": 90})
+        assert layout.to_dict() == before

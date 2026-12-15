@@ -138,6 +138,7 @@ async function patchUnit(patch, uid = selectedUid) {
   ui.setTreeSelected(selectedUid);
   if (uid === selectedUid) renderSelection(uid);
   if (r.ok) toast('layout saved', 'ok', 'layout');
+  else toast(r.status === 409 ? 'Fan mounts changed. Check the layout and retry.' : 'Layout not saved', 'err', 'layout');
 }
 
 async function identify(uid) {

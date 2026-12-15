@@ -64,7 +64,8 @@ stop the server, run `Remove-Item Env:AURORA_SIMULATE` and restart.
 - **Click a fan** in the 3D view: selects it, and the physical fan
   blinks (LED 0 red, LED 1 green, others white) so you can match screen
   to metal. Set its slot, rotation offset, and flipped flag until the
-  twin matches reality.
+  twin matches reality. Pick a mount marked **⇄** to exchange slots
+  with the indicated fan. Rotation and flip stay with each fan.
 - **Effects** rail: pick an effect, drag its parameters live.
   Comet’s **Trail** controls the brightness of the fading path behind
   the head. Set it to zero for just the moving point.
@@ -88,7 +89,7 @@ All control is REST; the WebSocket is a one-way preview stream.
 | `/api/effect/{name}` | POST | optional `{param: value}` | Switch effect (crossfaded, see below). 404 on unknown name. 409 if an image upload is required |
 | `/api/params` | POST | `{param: value}` | Live-update current effect parameters |
 | `/api/master` | POST | `{brightness?: 0..1, gamma?: 0.5..3}` | Master output stage, applied after effect + overlays; persisted |
-| `/api/layout/unit` | POST | `{uid, slot?, rotation_deg?, flipped?, label?}` | Patch a unit; persists to `data/layout.json` |
+| `/api/layout/unit` | POST | `{uid, slot?, swapWith?, rotation_deg?, flipped?, label?}` | Patch a unit; pass `swapWith` as the expected fan UID to exchange mounts or null to require vacancy (409 on conflict). Omit for a direct move. Persists to `data/layout.json` |
 | `/api/identify/{uid}` | POST | — | Blink a unit (LED 0 red, LED 1 green) for ~6s |
 | `/api/sweep` | POST | `{per_unit?: 1..10}` | Light each unit white in chain order |
 | `/api/image` | POST | multipart `file` | Upload image/GIF for the `image` effect. 400 on bad data |

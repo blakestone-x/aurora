@@ -112,6 +112,10 @@ def _norm(v):
     return (v[0] / m, v[1] / m, v[2] / m)
 
 
+class SlotConflict(ValueError):
+    """The requested fan move no longer matches the mounted units."""
+
+
 class Layout:
     def __init__(self, units: list[Unit]):
         self.units = units
@@ -214,6 +218,20 @@ class Layout:
         """Apply a unit patch: {uid, slot?, rotation_deg?, flipped?, label?}."""
         for u in self.units:
             if u.uid == patch.get("uid"):
+                if "swapWith" in patch:
+                    # An explicit null expects a vacant mount. Don't move a
+                    # different fan if another controller changed the layout.
+                    slot = patch.get("slot")
+                    occupants = [v for v in self.units if v is not u and v.slot == slot]
+                    expected = patch["swapWith"]
+                    vacant = not occupants and expected is None
+                    can_swap = (len(occupants) == 1 and occupants[0].uid == expected
+                                and occupants[0].kind == "fan" and u.slot in DEFAULT_FAN_SLOTS)
+                    if (u.kind != "fan" or slot not in DEFAULT_FAN_SLOTS
+                            or not (vacant or can_swap)):
+                        raise SlotConflict("Fan mounts changed. Check the layout and retry.")
+                    if can_swap:
+                        occupants[0].slot = u.slot
                 if patch.get("slot") in SLOTS:
                     u.slot = patch["slot"]
                 if "rotation_deg" in patch:

@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from .bridge import Bridge, SIMULATE
 from .engine import Engine
 from .effects import catalog
-from .layout import Layout, SLOTS
+from .layout import Layout, SLOTS, SlotConflict
 from .presets import PresetReadError, preset_name, read_presets
 
 log = logging.getLogger("aurora.server")
@@ -161,7 +161,10 @@ async def set_master(body: dict):
 
 @app.post("/api/layout/unit")
 async def patch_unit(patch: dict):
-    ok = layout.apply_patch(patch)
+    try:
+        ok = layout.apply_patch(patch)
+    except SlotConflict as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=409)
     if ok:
         layout.save(LAYOUT_PATH)
         engine.refresh_layout()
