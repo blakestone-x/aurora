@@ -97,10 +97,11 @@ async function pickEffect(name) {
 
 async function changeParam(name, value) {
   state.engine.params[name] = value;
-  await fetch('/api/params', {
+  const r = await fetch('/api/params', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ [name]: value }),
-  });
+  }).catch(() => null);
+  if (!r?.ok) toast('could not confirm effect settings', 'err');
 }
 
 // master: throttle slider drags and serialize them with preset changes.
@@ -496,6 +497,9 @@ connectWS({
       if (meta.params) state.engine.params = meta.params;
       ui.renderEffects(state, pickEffect);
       ui.renderParams(state, changeParam);
+    } else if (state && meta.effect && meta.params) {
+      state.engine.params = meta.params;
+      ui.updateParams(meta.params);
     }
   },
   onStatus: (s) => {

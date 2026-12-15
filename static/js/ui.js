@@ -237,7 +237,16 @@ export function renderEffects(state, onPick) {
   }
 }
 
+const paramUpdates = new Map();
+
+export function updateParams(params) {
+  for (const [name, update] of paramUpdates) {
+    if (params[name] != null) update(params[name]);
+  }
+}
+
 export function renderParams(state, onChange) {
+  paramUpdates.clear();
   const fx = state.effects.find((f) => f.name === state.engine.effect);
   const box = $('#params');
   box.innerHTML = '';
@@ -263,8 +272,23 @@ export function renderParams(state, onChange) {
       input.setAttribute('aria-valuetext', fmtValue(spec, input.value));
     };
     sync();
-    input.oninput = sync;
-    input.onchange = () => onChange(name, parseFloat(input.value));
+    // A second controller can change the same effect. Keep the slider DOM
+    // (and focus), but don't let a stream echo interrupt a local edit.
+    let editing = false;
+    let pending = 0;
+    input.oninput = () => { editing = true; sync(); };
+    input.onblur = input.onpointerup = input.onpointercancel = () => { editing = false; };
+    input.onchange = async () => {
+      editing = false;
+      pending++;
+      try { await onChange(name, parseFloat(input.value)); }
+      finally { pending--; }
+    };
+    paramUpdates.set(name, (value) => {
+      if (editing || pending || Number(input.value) === value) return;
+      input.value = value;
+      sync();
+    });
     div.appendChild(input);
     box.appendChild(div);
   }
