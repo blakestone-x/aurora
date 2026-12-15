@@ -148,7 +148,12 @@ export function createKeysOverlay() {
   const toggle = () => (isOpen() ? close() : open());
 
   box.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' || e.key === '?') { e.preventDefault(); close(); }
+    if (e.key === 'Escape' || e.key === '?') {
+      // Once hidden, the window handler would reopen help or clear the view.
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
   });
   root.addEventListener('pointerdown', (e) => { if (e.target === root) close(); });
 
