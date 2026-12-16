@@ -56,6 +56,21 @@ DEFAULT_FAN_SLOTS = [
 ]
 
 
+class InvalidRotation(ValueError):
+    """A non-finite angle breaks geometry and JSON state responses."""
+
+
+def _rotation(value: object) -> float:
+    try:
+        if not isinstance(value, bool):
+            angle = float(value)
+            if math.isfinite(angle):
+                return angle
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise InvalidRotation("Rotation must be a finite number of degrees.")
+
+
 @dataclass
 class Unit:
     """One physical lighting unit (fan or pump) bound to a block of LED ids."""
@@ -212,12 +227,21 @@ class Layout:
         data = json.loads(path.read_text())
         units = [Unit(**{k: v for k, v in u.items() if k != "led_count"})
                  for u in data["units"]]
+        # Older versions could persist NaN/Infinity. Recover just that
+        # offset without discarding the rest of the calibration.
+        for unit in units:
+            try:
+                unit.rotation_deg = _rotation(unit.rotation_deg)
+            except InvalidRotation:
+                unit.rotation_deg = 0.0
         return cls(units)
 
     def apply_patch(self, patch: dict):
         """Apply a unit patch: {uid, slot?, rotation_deg?, flipped?, label?}."""
         for u in self.units:
             if u.uid == patch.get("uid"):
+                # Validate before changing either side of a mount swap.
+                angle = _rotation(patch["rotation_deg"]) if "rotation_deg" in patch else None
                 if "swapWith" in patch:
                     # An explicit null expects a vacant mount. Don't move a
                     # different fan if another controller changed the layout.
@@ -234,11 +258,8 @@ class Layout:
                         occupants[0].slot = u.slot
                 if patch.get("slot") in SLOTS:
                     u.slot = patch["slot"]
-                if "rotation_deg" in patch:
-                    try:
-                        u.rotation_deg = float(patch["rotation_deg"])
-                    except (TypeError, ValueError):
-                        pass
+                if angle is not None:
+                    u.rotation_deg = angle
                 if "flipped" in patch:
                     u.flipped = bool(patch["flipped"])
                 if "label" in patch:
