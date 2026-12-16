@@ -122,8 +122,7 @@ class Engine:
             if name == "off":
                 # Explicit Off cancels calibration too, including a sweep
                 # hidden by identify. Later calibration still works while off.
-                self._identify_uid = None
-                self._sweep_start = None
+                self._clear_calibration_locked()
             if name == "off" and self._fade_snap is None:
                 # immediate off (no fade running): hand back to iCUE now;
                 # a fade-out releases from the loop when it completes
@@ -207,6 +206,15 @@ class Engine:
             self._sweep_per = max(1.0, min(10.0, float(per_unit)))
             self._sweep_start = _now()
             self._identify_uid = None   # sweep wins over a running identify
+
+    def _clear_calibration_locked(self):
+        self._identify_uid = None
+        self._sweep_start = None
+
+    def stop_calibration(self):
+        """Drop both overlays without restarting the effect or its fade."""
+        with self._lock:
+            self._clear_calibration_locked()
 
     def refresh_layout(self):
         with self._lock:

@@ -151,6 +151,14 @@ async function identify(uid) {
   toast(`could not identify ${uid}`, 'err');
 }
 
+async function stopCalibration() {
+  try {
+    const r = await fetch('/api/calibration/stop', { method: 'POST' });
+    if (r.ok) return;
+  } catch { /* Keep the live overlay visible until the server confirms. */ }
+  toast('could not stop calibration', 'err');
+}
+
 function runSweep() {
   return fetch('/api/sweep', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -367,6 +375,7 @@ async function sendImage(file) {
 }
 
 $('#sweep-btn').onclick = runSweep;
+$('#stop-calibration-btn').onclick = stopCalibration;
 
 // ---------------------------------------------------------------- show mode
 let showTimer = 0;
@@ -426,6 +435,7 @@ function paletteActions() {
     a.push({ label: `identify: ${u.uid} (${u.slot})`, k: 'identify', run: () => identify(u.uid) });
   }
   a.push({ label: 'calibration: run sweep', k: 'calibrate', run: runSweep });
+  a.push({ label: 'stop calibration: identify and sweep', k: 'calibrate', run: stopCalibration });
   a.push({ label: 'view: toggle show mode', k: 'view', run: () => setShowMode(!showMode) });
   for (const pct of [25, 50, 75, 100]) {
     a.push({

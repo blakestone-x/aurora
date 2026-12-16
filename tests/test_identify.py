@@ -38,3 +38,19 @@ def test_rebind_keeps_only_the_same_target(target, remaining, expected):
     engine.bridge.led_ids = list(remaining)
     engine._reconcile_with_hardware()
     assert json.loads(engine.meta_json())["overlay"] == expected
+
+
+@pytest.mark.parametrize("effect", ["off", "helix"])
+def test_stop_calibration_clears_hidden_sweep_without_restarting_show(effect):
+    engine = make_engine()
+    engine.bridge.release = lambda: None
+    assert engine.set_effect(effect)
+    active = engine._effect
+    for blink in (False, True):
+        engine.sweep()
+        if blink:
+            assert engine.identify("fan-1")
+        assert json.loads(engine.meta_json())["mode"] == ("identify" if blink else "sweep")
+        engine.stop_calibration()
+        assert json.loads(engine.meta_json())["overlay"] is None
+        assert engine._effect is active

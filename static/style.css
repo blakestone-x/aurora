@@ -391,6 +391,7 @@ input[type="range"]:hover::-moz-range-thumb { border-color: var(--accent); backg
 }
 #unit input[type="checkbox"] { accent-color: var(--accent); }
 
+#stop-calibration-btn { margin-top: 6px; }
 .btn {
   background: none;
   border: 1px solid var(--line);

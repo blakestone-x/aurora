@@ -193,6 +193,12 @@ async def sweep(body: dict | None = None):
     return {"ok": True}
 
 
+@app.post("/api/calibration/stop")
+async def stop_calibration():
+    engine.stop_calibration()
+    return {"ok": True}
+
+
 @app.post("/api/image")
 async def upload_image(file: UploadFile):
     data = await file.read()

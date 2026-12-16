@@ -75,6 +75,8 @@ stop the server, run `Remove-Item Env:AURORA_SIMULATE` and restart.
   opacity dims the color. Each GIF upload starts at frame one and
   loops at the selected GIF fps. Changing speed keeps your place in the loop.
 - **F**: show mode (chrome hides, viewport only).
+- **Stop Calibration** ends Identify and Sweep together, even when one
+  hides the other. The current effect keeps playing. Also in Ctrl-K.
 - **Off** cancels any active identify blink or sweep and releases control
   back to iCUE after the fade. You can still start a new blink or sweep
   while the show is off.
@@ -91,6 +93,7 @@ All control is REST; the WebSocket is a one-way preview stream.
 | `/api/master` | POST | `{brightness?: 0..1, gamma?: 0.5..3}` | Master output stage, applied after effect + overlays; persisted |
 | `/api/layout/unit` | POST | `{uid, slot?, swapWith?, rotation_deg?, flipped?, label?}` | Patch a unit; pass `swapWith` as the expected fan UID to exchange mounts or null to require vacancy (409 on conflict). Omit for a direct move. Persists to `data/layout.json` |
 | `/api/identify/{uid}` | POST | — | Blink a unit (LED 0 red, LED 1 green) for ~6s |
+| `/api/calibration/stop` | POST | — | End both Identify and Sweep without changing the show |
 | `/api/sweep` | POST | `{per_unit?: 1..10}` | Light each unit white in chain order |
 | `/api/image` | POST | multipart `file` | Upload image/GIF for the `image` effect. 400 on bad data |
 | `/api/presets` | GET | — | `{presets: [{name, effect, params, master}]}` |
