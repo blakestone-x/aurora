@@ -225,6 +225,7 @@ $('#preset-name').addEventListener('keydown', (e) => {
 
 // ---------------------------------------------------------------- selection
 function hoverUnit(uid, source) {
+  if (showMode && uid) return;
   hoveredUid = uid;
   setHover(uid);
   if (source !== 'tree') ui.setTreeHover(uid);
@@ -233,6 +234,8 @@ function hoverUnit(uid, source) {
 }
 
 function selectUnit(uid) {
+  // Orbiting over a fan or tapping the meter must not blink the hardware.
+  if (showMode && uid) return;
   selectedUid = uid;
   setSelected(uid);
   ui.setTreeSelected(uid);
@@ -286,9 +289,10 @@ canvas.addEventListener('pointermove', (e) => {
   if (rafPick) return;
   rafPick = requestAnimationFrame(() => {
     rafPick = 0;
+    if (showMode) return;
     const rect = canvas.getBoundingClientRect();
     const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
-    const face = showMode ? null : vp.cubePick(cx, cy);
+    const face = vp.cubePick(cx, cy);
     if (face) {
       vp.cubeHover(face === 'none' ? null : face);
       canvas.classList.toggle('pick', face !== 'none');
@@ -301,9 +305,9 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
+  if (showMode || e.button !== 0) return;
   const rect = canvas.getBoundingClientRect();
-  const face = showMode ? null : vp.cubePick(e.clientX - rect.left, e.clientY - rect.top);
+  const face = vp.cubePick(e.clientX - rect.left, e.clientY - rect.top);
   if (face) {
     e.stopImmediatePropagation();
     if (face !== 'none') {
@@ -385,6 +389,7 @@ function setShowMode(on) {
   const shell = $('#shell');
   clearTimeout(showTimer);
   if (on) {
+    hoverUnit(null, '3d');
     selectUnit(null);   // wallboard view: no selection tint or readout card
     shell.classList.add('show-fade');
     const commit = () => { shell.classList.add('show-mode'); resize(); };

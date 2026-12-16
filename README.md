@@ -74,7 +74,8 @@ stop the server, run `Remove-Item Env:AURORA_SIMULATE` and restart.
   Transparent areas stay dark; partial
   opacity dims the color. Each GIF upload starts at frame one and
   loops at the selected GIF fps. Changing speed keeps your place in the loop.
-- **F**: show mode (chrome hides, viewport only).
+- **F**: show mode. Drag to orbit without selecting units or triggering Identify.
+  Press **Esc** to restore normal picking and meter controls.
 - **Stop Calibration** ends Identify and Sweep together, even when one
   hides the other. The current effect keeps playing. Also in Ctrl-K.
 - **Off** cancels any active identify blink or sweep and releases control
