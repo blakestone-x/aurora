@@ -6,6 +6,13 @@ export function masterControls(write, onError) {
   let timer = null;
   let pending = Promise.resolve();
 
+  // Protect the latest slider batch per field, including time spent waiting
+  // behind another write. Palette overrides have no local drag to protect.
+  const queued = new Map();
+  function isEditing(name) {
+    return fields?.[name] != null || queued.has(name);
+  }
+
   function change(name, value) {
     fields = { ...fields, [name]: value };
     if (timer === null) timer = setTimeout(() => flush(), 120);
@@ -16,6 +23,7 @@ export function masterControls(write, onError) {
     clearTimeout(timer);
     timer = null;
     const body = { ...fields, ...overrides };
+    for (const name of Object.keys(fields ?? {})) queued.set(name, body);
     fields = null;
     pending = pending.then(async () => {
       const packet = { ...retry, ...body };
@@ -26,6 +34,10 @@ export function masterControls(write, onError) {
       } catch {
         retry = packet;
         onError();
+      } finally {
+        for (const name of Object.keys(body)) {
+          if (queued.get(name) === body) queued.delete(name);
+        }
       }
     });
     return pending;
@@ -44,5 +56,5 @@ export function masterControls(write, onError) {
     return pending;
   }
 
-  return { change, flush, preset };
+  return { change, flush, preset, isEditing };
 }

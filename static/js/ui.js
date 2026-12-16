@@ -86,7 +86,7 @@ const MASTER_SPEC = {
 };
 let masterEls = null;
 
-export function renderMaster(master, onChange) {
+export function renderMaster(master, onChange, isEditing) {
   const box = $('#master');
   box.innerHTML = '';
   masterEls = {};
@@ -112,14 +112,30 @@ export function renderMaster(master, onChange) {
     input.addEventListener('input', () => { sync(); onChange(name, parseFloat(input.value)); });
     div.append(lab, input);
     box.appendChild(div);
-    masterEls[name] = { input, out, spec };
+    // Range controls can stay focused indefinitely after a drag.
+    let dragging = false;
+    function endDrag() {
+      dragging = false;
+      window.removeEventListener('pointerup', endDrag, true);
+      window.removeEventListener('pointercancel', endDrag, true);
+      window.removeEventListener('blur', endDrag);
+    }
+    input.onpointerdown = () => {
+      dragging = true;
+      // Mouse release can land outside the range without blurring it.
+      window.addEventListener('pointerup', endDrag, true);
+      window.addEventListener('pointercancel', endDrag, true);
+      window.addEventListener('blur', endDrag);
+    };
+    input.onblur = endDrag;
+    masterEls[name] = { input, out, spec, busy: () => dragging || isEditing?.(name) };
   }
 }
 
 export function updateMaster(master) {
   if (!masterEls || !master) return;
   for (const [name, el] of Object.entries(masterEls)) {
-    if (master[name] == null || document.activeElement === el.input) continue;
+    if (master[name] == null || el.busy()) continue;
     el.input.value = master[name];
     el.out.textContent = el.spec.fmt(master[name]);
     el.input.setAttribute('aria-valuetext', el.spec.fmt(master[name]));

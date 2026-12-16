@@ -52,7 +52,7 @@ async function loadState(build = true) {
     });
     ui.renderEffects(state, pickEffect);
     ui.renderParams(state, changeParam);
-    ui.renderMaster(state.master, master.change);
+    ui.renderMaster(state.master, master.change, master.isEditing);
     bridge = createBridge($('#bridge-canvas'), state.layout, {
       onHover: (uid) => hoverUnit(uid, 'bridge'),
       onSelect: (uid) => selectUnit(uid),

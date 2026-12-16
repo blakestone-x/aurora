@@ -1,6 +1,7 @@
 // Run with Node 22.7+: node --test tests/master.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { renderMaster, updateMaster } from '../static/js/ui.js';
 import { masterControls } from '../static/js/master.js';
 
 test('immediate save sees merged slider values, and the next drag stays after it', async () => {
@@ -75,4 +76,67 @@ test('a later slider update waits for the preset state refresh', async () => {
   master.preset(() => ({ ok: true }), { refresh });
   await master.flush({ brightness: 0.15 });
   assert.deepEqual(order, ['refresh', 'edit']);
+});
+
+test('idle focused master sliders follow remote changes without interrupting local edits', async () => {
+  globalThis.window = new EventTarget();
+  const inputs = [], outputs = [];
+  globalThis.document = {
+    querySelector: () => ({ appendChild() {} }),
+    createElement(tag) {
+      const el = Object.assign(new EventTarget(), {
+        setAttribute(k, v) { this[k] = v; }, append() {},
+      });
+      if (tag === 'input') inputs.push(el);
+      if (tag === 'output') outputs.push(el);
+      return el;
+    },
+  };
+  const slow = Promise.withResolvers();
+  const master = masterControls(() => slow.promise, assert.fail);
+  renderMaster({ brightness: 1, gamma: 1 }, master.change, master.isEditing);
+  const [brightness, gamma] = inputs;
+  document.activeElement = brightness;
+  updateMaster({ brightness: 0.4 });
+  assert.equal(outputs[0].textContent, '40 %');
+  assert.equal(brightness['aria-valuetext'], '40 %');
+
+  brightness.onpointerdown();
+  updateMaster({ brightness: 0.9 });
+  assert.equal(Number(brightness.value), 0.4);
+  window.dispatchEvent(new Event('pointerup'));
+  updateMaster({ brightness: 0.6 });
+  assert.equal(outputs[0].textContent, '60 %', 'release outside the slider keeps focus but ends drag');
+  brightness.onpointerdown();
+  brightness.value = '0.25';
+  brightness.dispatchEvent(new Event('input'));
+  window.dispatchEvent(new Event('pointerup'));
+  document.activeElement = gamma;
+  updateMaster({ brightness: 0.9, gamma: 1.5 });
+  assert.equal(outputs[0].textContent, '25 %', 'protected during throttle');
+  assert.equal(gamma['aria-valuetext'], 'γ 1.50');
+  const write = master.flush();
+  await Promise.resolve();
+  updateMaster({ brightness: 0.9 });
+  assert.equal(outputs[0].textContent, '25 %', 'protected during write');
+  slow.resolve();
+  await write;
+  updateMaster({ brightness: 0.7 });
+  assert.equal(outputs[0].textContent, '70 %');
+});
+
+test('finishing an older batch cannot release a newer drag of the same slider', async () => {
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const master = masterControls(body => body.gamma === 1 ? first.promise : second.promise, () => {});
+  master.change('gamma', 1);
+  const old = master.flush();
+  master.change('gamma', 2);
+  const latest = master.flush();
+  first.resolve();
+  await old;
+  assert.equal(master.isEditing('gamma'), true);
+  second.reject(new Error('offline'));
+  await latest;
+  assert.equal(master.isEditing('gamma'), false, 'failed writes must not freeze live updates');
 });
