@@ -130,9 +130,12 @@ class Engine:
                 self.bridge.release()
         return True
 
-    def set_params(self, params: dict):
+    def set_params(self, params: dict, expected_effect: str | None = None) -> bool:
         with self._lock:
+            if expected_effect is not None and self._effect.name != expected_effect:
+                return False
             self._effect.set_params(params)
+            return True
 
     def set_master(self, brightness=None, gamma=None) -> dict:
         with self._lock:

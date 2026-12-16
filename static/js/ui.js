@@ -281,7 +281,7 @@ export function renderParams(state, onChange) {
     input.onchange = async () => {
       editing = false;
       pending++;
-      try { await onChange(name, parseFloat(input.value)); }
+      try { await onChange(name, parseFloat(input.value), fx.name); }
       finally { pending--; }
     };
     paramUpdates.set(name, (value) => {

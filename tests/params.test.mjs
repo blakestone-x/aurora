@@ -15,17 +15,19 @@ test('Helix reports the quarter turn selected, visually and to screen readers', 
   };
   const turns = { label: 'Turns', min: 0.5, max: 5, step: 0.25, default: 2 };
   const edits = [];
-  renderParams({
+  const state = {
     effects: [{ name: 'helix', params: { turns } }],
     engine: { effect: 'helix', params: { turns: 1.75 } },
-  }, (...args) => edits.push(args));
+  };
+  renderParams(state, (...args) => edits.push(args));
   assert.equal(output.textContent, '1.75');
   input.value = '2.25';
   input.oninput();
   assert.equal(output.textContent, '2.25');
   assert.equal(input['aria-valuetext'], '2.25');
+  state.engine.effect = 'plasma'; // A remote switch must not retarget the edit.
   input.onchange();
-  assert.deepEqual(edits, [['turns', 2.25]]);
+  assert.deepEqual(edits, [['turns', 2.25, 'helix']]);
 });
 
 test('parameter precision keeps existing units and trailing zeroes', () => {

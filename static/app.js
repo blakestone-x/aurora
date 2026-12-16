@@ -95,13 +95,15 @@ async function pickEffect(name) {
   ui.renderParams(state, changeParam);
 }
 
-async function changeParam(name, value) {
+async function changeParam(name, value, effect) {
+  if (state.engine.effect !== effect) return;
   state.engine.params[name] = value;
-  const r = await fetch('/api/params', {
+  const r = await fetch(`/api/params?effect=${encodeURIComponent(effect)}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ [name]: value }),
   }).catch(() => null);
-  if (!r?.ok) toast('could not confirm effect settings', 'err');
+  if (r?.status === 409) toast('effect changed, slider edit not applied', 'err');
+  else if (!r?.ok) toast('could not confirm effect settings', 'err');
 }
 
 // master: throttle slider drags and serialize them with preset changes.

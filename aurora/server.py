@@ -151,8 +151,10 @@ async def set_effect(name: str, params: dict | None = None):
 
 
 @app.post("/api/params")
-async def set_params(params: dict):
-    engine.set_params(params)
+async def set_params(params: dict, effect: str | None = None):
+    if not engine.set_params(params, expected_effect=effect):
+        return JSONResponse({"ok": False, "error": "Active effect changed."},
+                            status_code=409)
     _save_settings()
     return {"ok": True}
 
