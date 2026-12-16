@@ -37,13 +37,39 @@ test('slot edits move the meter gaps and hit targets without dropping the live f
   bridge.setLayout(layout('wall-1', 'deck-2', 'deck-1'));
   assert.deepEqual(labels, ['RIGHT END', 'DECK']);
   assert.deepEqual(hovered, ['fan-1', null]);
-  events.click();
+  events.click({ offsetX: 335 });
   events.pointermove({ offsetX: 658 });
-  events.click();
+  events.click({ offsetX: 658 });
   assert.deepEqual(selected, ['fan-1']);
   assert.deepEqual(bars, before);
   events.pointerleave();
   bridge.setLayout(layout('top-1', 'top-2', 'top-3'));
   assert.deepEqual(labels, ['ROOF']);
   assert.deepEqual(bars, before);
+});
+
+test('tap selects the channel under the click, not the last hovered fan', () => {
+  globalThis.devicePixelRatio = 1;
+  globalThis.ResizeObserver = class { observe() {} };
+  const events = {};
+  const selected = [];
+  const canvas = {
+    style: {},
+    parentElement: { getBoundingClientRect: () => ({ width: 674, height: 26 }) },
+    getContext: () => ({ setTransform() {}, clearRect() {}, fillRect() {} }),
+    addEventListener(type, fn) { events[type] = fn; },
+  };
+  createBridge(canvas, {
+    units: ['top-1', 'deck-1'].map((slot, i) => ({
+      slot, uid: 'fan-' + i, led_ids: Array(8),
+    })),
+  }, { onSelect: uid => selected.push(uid) });
+
+  events.click({ offsetX: 40 }); // touch/pen: no preceding pointermove
+  assert.deepEqual(selected, ['fan-0']);
+  events.pointermove({ offsetX: 40 });
+  events.click({ offsetX: 550 }); // another pointer taps a different fan
+  events.click({ offsetX: 337 }); // group gap
+  events.click({ offsetX: 5 });   // left padding
+  assert.deepEqual(selected, ['fan-0', 'fan-1']);
 });

@@ -169,7 +169,11 @@ export function createBridge(canvas, layout, { onHover, onSelect } = {}) {
       draw();
     }
   });
-  canvas.addEventListener('click', () => { if (hoverUid) onSelect?.(hoverUid); });
+  canvas.addEventListener('click', (e) => {
+    // A tap may have no pointermove, or the hover may belong to another pointer.
+    const uid = unitAt(e.offsetX);
+    if (uid) onSelect?.(uid);
+  });
 
   setLayout(layout);
   new ResizeObserver(setSize).observe(canvas.parentElement);
