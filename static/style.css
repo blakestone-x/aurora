@@ -368,6 +368,7 @@ input[type="range"]:hover::-moz-range-thumb { border-color: var(--accent); backg
   transition: border-color 120ms var(--ease), color 120ms var(--ease);
 }
 #drop:hover, #drop.over, #drop:focus-visible { border-color: var(--accent); color: var(--accent); }
+#drop:has(+ #file:disabled) { cursor: progress; overflow-wrap: anywhere; }
 #drop.err { border-color: var(--bad); color: var(--bad); }
 
 /* selected unit */

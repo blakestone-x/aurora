@@ -35,6 +35,7 @@ let bridge = null;
 // ---------------------------------------------------------------- REST
 async function loadState(build = true) {
   const r = await fetch('/api/state');
+  if (!r.ok) throw new Error('state unavailable');
   state = await r.json();
   // A different unit can finish saving while a keyboard nudge is pending.
   for (const unit of state.layout.units) {
@@ -349,33 +350,50 @@ drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDef
 
 const DROP_DEFAULT = drop.textContent;
 let dropErrTimer = 0;
+function uploadError(reason) {
+  drop.classList.add('err');
+  drop.textContent = reason;
+  toast(reason, 'err');
+  dropErrTimer = setTimeout(() => {
+    drop.classList.remove('err');
+    drop.textContent = DROP_DEFAULT;
+  }, 4000);
+}
+
 async function sendImage(file) {
-  // Allow the same file to be picked again after a server restart.
-  fileInput.value = '';
-  // reset any previous error surface on a fresh attempt
-  clearTimeout(dropErrTimer);
-  drop.classList.remove('err');
-  drop.textContent = DROP_DEFAULT;
-  const fd = new FormData();
-  fd.append('file', file);
-  const res = await fetch('/api/image', { method: 'POST', body: fd });
-  if (!res.ok) {
-    const reason = res.status === 400
-      ? 'could not decode that file — PNG, JPG or GIF'
-      : `upload failed (HTTP ${res.status})`;
-    drop.classList.add('err');
-    drop.textContent = reason;
-    toast(`image failed — ${reason}`, 'err');
-    dropErrTimer = setTimeout(() => {
-      drop.classList.remove('err');
-      drop.textContent = DROP_DEFAULT;
-    }, 4000);
+  // A drop can still arrive while the picker is disabled. Don't let two
+  // uploads race to replace the same panel.
+  if (fileInput.disabled) {
+    toast('image upload already in progress', 'info', 'upload');
     return;
   }
-  toast(`image loaded — ${file.name}`, 'ok');
-  await loadState(false);
-  ui.renderEffects(state, pickEffect);
-  ui.renderParams(state, changeParam);
+  fileInput.value = ''; // allow retrying the same file
+  fileInput.disabled = true;
+  clearTimeout(dropErrTimer);
+  drop.classList.remove('err');
+  drop.textContent = 'uploading — ' + file.name;
+  try {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch('/api/image', { method: 'POST', body: fd }).catch(() => null);
+    if (!res) return uploadError('could not confirm upload — check connection and retry');
+    if (!res.ok) {
+      return uploadError(res.status === 400
+        ? 'could not decode that file — PNG, JPG or GIF'
+        : `upload failed (HTTP ${res.status})`);
+    }
+    try {
+      await loadState(false);
+    } catch {
+      return uploadError('image loaded — refresh to update controls');
+    }
+    drop.textContent = DROP_DEFAULT;
+    toast(`image loaded — ${file.name}`, 'ok');
+    ui.renderEffects(state, pickEffect);
+    ui.renderParams(state, changeParam);
+  } finally {
+    fileInput.disabled = false;
+  }
 }
 
 $('#sweep-btn').onclick = runSweep;
