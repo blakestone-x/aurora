@@ -149,7 +149,9 @@ async function patchUnit(patch, uid = selectedUid) {
   });
   setSelected(selectedUid);
   ui.setTreeSelected(selectedUid);
-  if (uid === selectedUid) renderSelection(uid);
+  // A mount edit can move both fans and change every fan's swap options.
+  // Refresh the inspector for the current selection, not just the sender.
+  if (selectedUid && (uid === selectedUid || patch.slot != null)) renderSelection(selectedUid);
   if (r.ok) toast('layout saved', 'ok', 'layout');
   else toast(r.status === 409 ? 'Fan mounts changed. Check the layout and retry.' : 'Layout not saved', 'err', 'layout');
 }
