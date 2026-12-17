@@ -16,7 +16,7 @@ from aurora import server
 
 
 def main():
-    errors = []
+    errors, sockets = [], []
     failure = None
     client = TestClient(server.app)
 
@@ -41,14 +41,21 @@ def main():
         page = browser.new_page(reduced_motion="reduce")
         page.on("pageerror", lambda err: errors.append(err))
         page.route("**/*", respond)
-        page.route_web_socket("**/ws", lambda ws: None)
+        page.route_web_socket("**/ws", lambda ws: sockets.append(ws))
         page.goto("http://aurora.test/")
         page.wait_for_function("!!window.__aurora", timeout=5000)
         toasts = page.locator("#toasts")
-        page.locator('#effects [data-name="off"]').click()
+        effects = page.locator("#effects")
+        pressed = effects.get_by_role("button", pressed=True)
+        off = effects.locator('[data-name="off"]')
+        off.focus()
+        page.keyboard.press("Space")
         expect(toasts).to_contain_text("preview off", timeout=2000)
         expect(toasts).not_to_contain_text("returned to iCUE")
         assert server.engine.current()["effect"] == "off"
+        selection = (off.evaluate("el => el === document.activeElement"),
+                     pressed.evaluate_all("els => els.map(el => el.dataset.name)"))
+        assert selection == (True, ["off"]), selection
 
         failure = "post"
         plasma = page.locator('#effects [data-name="plasma"]')
@@ -63,7 +70,18 @@ def main():
 
         failure = None
         plasma.click()
-        expect(page.locator("#effects .active")).to_have_attribute("data-name", "plasma")
+        expect(effects.locator(".active")).to_have_attribute("data-name", "plasma")
+        expect(pressed).to_have_attribute("data-name", "plasma")
+        expect(plasma).to_be_focused()
+
+        # Simulate a second controller's effect change without any hardware.
+        # Streaming selection updates must not move the first user's focus.
+        assert client.post("/api/effect/helix").is_success
+        assert len(sockets) == 1
+        sockets[0].send(server.engine.meta_json())
+        expect(effects.locator(".active")).to_have_attribute("data-name", "helix")
+        expect(pressed).to_have_attribute("data-name", "helix")
+        expect(plasma).to_be_focused()
         assert not errors, errors
         browser.close()
 

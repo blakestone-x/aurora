@@ -238,18 +238,29 @@ export function setTreeSelected(uid) {
 // ---------------------------------------------------------------- effects
 export function renderEffects(state, onPick) {
   const box = $('#effects');
-  box.innerHTML = '';
-  for (const fx of state.effects) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    const m = fx.label.match(/^(.*?)\s*\((.*)\)\s*$/);
-    if (m) b.innerHTML = `<span>${m[1]}</span><span class="fx-sub">${m[2]}</span>`;
-    else b.innerHTML = `<span>${fx.label}</span>`;
-    b.dataset.name = fx.name;
-    b.title = fx.label;
-    if (state.engine.effect === fx.name) b.classList.add('active');
-    b.onclick = () => onPick(fx.name);
-    box.appendChild(b);
+  const buttons = box.children;
+  // A local or streamed selection changes the pressed state, not the list.
+  // Reuse the buttons so a keyboard user keeps their place in the grid.
+  const sameCatalog = state.effects.length === buttons.length &&
+    state.effects.every((fx, i) => buttons[i].dataset.name === fx.name && buttons[i].title === fx.label);
+  if (!sameCatalog) {
+    box.innerHTML = '';
+    for (const fx of state.effects) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      const m = fx.label.match(/^(.*?)\s*\((.*)\)\s*$/);
+      if (m) b.innerHTML = `<span>${m[1]}</span><span class="fx-sub">${m[2]}</span>`;
+      else b.innerHTML = `<span>${fx.label}</span>`;
+      b.dataset.name = fx.name;
+      b.title = fx.label;
+      box.appendChild(b);
+    }
+  }
+  for (const b of buttons) {
+    const active = state.engine.effect === b.dataset.name;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+    b.onclick = () => onPick(b.dataset.name);
   }
 }
 
