@@ -172,11 +172,15 @@ async function stopCalibration() {
   toast('could not stop calibration', 'err');
 }
 
-function runSweep() {
-  return fetch('/api/sweep', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ per_unit: 3 }),
-  });
+async function runSweep() {
+  try {
+    const r = await fetch('/api/sweep', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ per_unit: 3 }),
+    });
+    if (r.ok) return;
+  } catch { /* The request may have been sent even if the reply was lost. */ }
+  toast('could not confirm calibration sweep', 'err', 'sweep');
 }
 
 // ---------------------------------------------------------------- presets
