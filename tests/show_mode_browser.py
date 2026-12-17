@@ -40,17 +40,21 @@ def main():
         page.goto("http://aurora.test/?show=1")
         page.wait_for_function("!!window.__aurora", timeout=5000)
 
-        def click_unit():
+        def pick_unit():
             # Find a real pickable mesh in the current camera projection.
             point = page.evaluate("""() => {
               const {width, height} = document.querySelector('#scene').getBoundingClientRect();
-              for (let y = 100; y < height; y += 15)
-                for (let x = 0; x < width; x += 15) {
+              for (let y = 100; y < height - 40; y += 15)
+                for (let x = 0; x < width - 75; x += 15) {
                   const uid = window.__aurora.pickAt(x, y);
-                  if (uid) return {x, y, uid};
+                  if (uid && !window.__aurora.vp.cubePick(x, y)) return {x, y, uid};
                 }
             }""")
             assert point
+            return point
+
+        def click_unit():
+            point = pick_unit()
             uid = point.pop("uid")
             page.locator("#scene").click(position=point)
             return uid
@@ -60,6 +64,24 @@ def main():
         assert page.locator("#readout").evaluate("r => r.hidden"), posts
         assert posts == [], posts
         page.keyboard.press("Escape")
+
+        # Beginning an orbit directly over a fan must not select or identify
+        # it. Return to the down point before release to catch click tests
+        # that look at only the endpoints rather than the whole gesture.
+        point = pick_unit()
+        canvas = page.locator("#scene").bounding_box()
+        x, y = canvas["x"] + point["x"], canvas["y"] + point["y"]
+        before = page.evaluate("window.__aurora.vp.camera.position.toArray()")
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 70, y + 20, steps=5)
+        page.wait_for_function("""before => window.__aurora.vp.camera.position
+            .toArray().some((v, i) => Math.abs(v - before[i]) > 1)""", arg=before)
+        page.mouse.move(x, y, steps=5)
+        page.mouse.up()
+        assert page.locator("#readout").evaluate("r => r.hidden"), posts
+        assert posts == [], posts
+
         uid = click_unit()
         page.wait_for_function("!document.querySelector('#readout').hidden", timeout=3000)
         assert posts == ["/api/identify/" + uid], posts

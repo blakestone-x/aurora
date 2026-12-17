@@ -298,7 +298,13 @@ function rayUid(e) {
 }
 
 let rafPick = 0;
+let pendingPick = null;
+function movedPastClick(pick, event) {
+  return Math.hypot(event.clientX - pick.x, event.clientY - pick.y) > 5;
+}
+
 canvas.addEventListener('pointermove', (e) => {
+  if (pendingPick?.id === e.pointerId && movedPastClick(pendingPick, e)) pendingPick = null;
   if (rafPick) return;
   rafPick = requestAnimationFrame(() => {
     rafPick = 0;
@@ -318,7 +324,8 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (showMode || e.button !== 0) return;
+  pendingPick = null;
+  if (showMode || e.button !== 0 || !e.isPrimary) return;
   const rect = canvas.getBoundingClientRect();
   const face = vp.cubePick(e.clientX - rect.left, e.clientY - rect.top);
   if (face) {
@@ -330,9 +337,23 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   const uid = rayUid(e);
-  if (uid) selectUnit(uid);
+  if (uid) pendingPick = { uid, id: e.pointerId, x: e.clientX, y: e.clientY };
 }, true);
 
+// Orbit starts over pickable meshes too. Identify only after a click, not
+// on press or after a drag that happens to return to its starting point.
+canvas.addEventListener('pointerup', (e) => {
+  const pick = pendingPick;
+  if (!pick || e.pointerId !== pick.id) return;
+  pendingPick = null;
+  if (!showMode && e.button === 0 && !movedPastClick(pick, e)) selectUnit(pick.uid);
+}, true);
+
+function cancelCanvasPick(e) {
+  if (pendingPick?.id === e.pointerId) pendingPick = null;
+}
+canvas.addEventListener('pointercancel', cancelCanvasPick);
+canvas.addEventListener('lostpointercapture', cancelCanvasPick);
 canvas.addEventListener('pointerleave', () => hoverUnit(null, '3d'));
 
 // ---------------------------------------------------------------- camera presets
@@ -415,6 +436,7 @@ $('#stop-calibration-btn').onclick = stopCalibration;
 let showTimer = 0;
 function setShowMode(on) {
   if (on === showMode) return;
+  pendingPick = null;
   showMode = on;
   const shell = $('#shell');
   clearTimeout(showTimer);
