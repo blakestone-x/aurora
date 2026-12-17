@@ -81,17 +81,27 @@ function totalLeds() {
 }
 
 async function pickEffect(name) {
-  const r = await fetch(`/api/effect/${name}`, { method: 'POST' });
+  const r = await fetch(`/api/effect/${name}`, { method: 'POST' }).catch(() => null);
+  if (!r) {
+    toast('could not confirm effect change — check connection', 'err');
+    return;
+  }
   if (!r.ok) {
     const result = await r.json().catch(() => null);
     toast(result?.error ?? 'effect unavailable', 'err');
     if (r.status === 409) drop.focus();
     return;
   }
-  if (name === 'off') {
-    toast('control released — lighting returned to iCUE', 'ok', 'release');
+  try {
+    await loadState(false);
+  } catch {
+    toast('effect accepted — refresh to update controls', 'err');
+    return;
   }
-  await loadState(false);
+  // Off can still be fading. State confirms selection, not an SDK release.
+  if (name === 'off' && state.engine.effect === 'off') {
+    toast(state.bridge.reason === 'preview_only' ? 'preview off' : 'Off selected', 'ok', 'release');
+  }
   ui.renderEffects(state, pickEffect);
   ui.renderParams(state, changeParam);
 }
