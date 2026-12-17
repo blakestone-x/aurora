@@ -10,7 +10,8 @@ export function connectWS(handlers) {
   setInterval(() => { rate = frames; frames = 0; handlers.onRate?.(alive ? rate : null); }, 1000);
 
   function open() {
-    const ws = new WebSocket(`ws://${location.host}/ws`);
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${protocol}//${location.host}/ws`);
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => { alive = true; handlers.onStatus?.('live'); };
     ws.onmessage = (e) => {

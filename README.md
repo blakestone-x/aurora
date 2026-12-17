@@ -146,6 +146,10 @@ cached (~5s) off the render path.
 
 ### WebSocket `/ws`
 
+The preview uses a WebSocket on the page's host and port (`ws://` for HTTP,
+`wss://` for HTTPS). If an HTTPS reverse proxy serves Aurora, it must forward
+WebSocket upgrades for `/ws` as well as normal HTTP requests.
+
 Server-to-client only; clients send nothing.
 
 - **Binary, ~30 Hz:** raw `Uint8` RGB bytes, length `led_count * 3`,
