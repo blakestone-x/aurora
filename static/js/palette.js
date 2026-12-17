@@ -7,6 +7,23 @@ function escHTML(s) {
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// Each overlay has one keyboard focus target: the combobox controls its
+// options with arrows, and the help box has no interactive descendants.
+function keepOverlayFocus(root, target, close) {
+  root.addEventListener('keydown', (e) => {
+    if (root.hidden || e.key !== 'Tab' || e.defaultPrevented || e.isComposing ||
+        e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    target.focus({ preventScroll: true });
+  });
+  root.addEventListener('pointerdown', (e) => {
+    if (e.target !== root) return;
+    // Don't let the backdrop's default pointer focus undo restoration.
+    e.preventDefault();
+    close();
+  });
+}
+
 export function createPalette(getActions) {
   const root = document.getElementById('palette');
   const input = document.getElementById('pal-input');
@@ -104,7 +121,9 @@ export function createPalette(getActions) {
   }
 
   input.addEventListener('input', () => filter(input.value));
+  keepOverlayFocus(root, input, close);
   input.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (shown.length) { sel = (sel + 1) % shown.length; markSel(); }
@@ -119,7 +138,6 @@ export function createPalette(getActions) {
       close();
     }
   });
-  root.addEventListener('pointerdown', (e) => { if (e.target === root) close(); });
 
   return { open, close, toggle, isOpen };
 }
@@ -147,6 +165,7 @@ export function createKeysOverlay() {
 
   const toggle = () => (isOpen() ? close() : open());
 
+  keepOverlayFocus(root, box, close);
   box.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' || e.key === '?') {
       // Once hidden, the window handler would reopen help or clear the view.
@@ -155,7 +174,6 @@ export function createKeysOverlay() {
       close();
     }
   });
-  root.addEventListener('pointerdown', (e) => { if (e.target === root) close(); });
 
   return { open, close, toggle, isOpen };
 }
