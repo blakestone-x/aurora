@@ -322,6 +322,11 @@ export function renderUnitEditor(state, uid, { onPatch, onIdentify }) {
     box.innerHTML = '<p class="dim empty">click a unit in the viewport or the tree</p>';
     return;
   }
+  // Layout readbacks rebuild these controls. Keep keyboard focus only
+  // when it is still inside the inspector for this same unit.
+  const active = document.activeElement;
+  const focusId = active && box.contains(active) && box.querySelector('#identify-btn')?.dataset.uid === uid
+    ? active.id : null;
   const moves = new Map();
   const slotOptions = Object.keys(state.layout.slots).map((slot) => {
     if (slot === unit.slot) return `<option selected>${slot}</option>`;
@@ -363,6 +368,7 @@ export function renderUnitEditor(state, uid, { onPatch, onIdentify }) {
   btn.dataset.uid = unit.uid;
   btn.onclick = () => onIdentify(unit.uid);
   syncIdentify(btn);
+  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
 }
 
 function syncIdentify(btn) {

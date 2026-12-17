@@ -30,6 +30,8 @@ def main():
             changes.append(route)
             if len(changes) == 2:
                 finish_swap(route, second, slots[second], first)
+            if len(changes) == 3:
+                finish_flip(route, True)
         elif path == "/api/presets":
             route.fulfill(json={"presets": []})
         elif path.startswith(("/api/identify/", "/static/")) or path in ("/", "/api/state"):
@@ -42,6 +44,13 @@ def main():
     def finish_swap(route, uid, slot, partner):
         patch = route.request.post_data_json
         assert patch == {"uid": uid, "slot": slot, "swapWith": partner}, patch
+        result = client.post("/api/layout/unit", json=patch)
+        assert result.status_code == 200, result.text
+        route.fulfill(json=result.json())
+
+    def finish_flip(route, flipped):
+        patch = route.request.post_data_json
+        assert patch == {"uid": second, "flipped": flipped}, patch
         result = client.post("/api/layout/unit", json=patch)
         assert result.status_code == 200, result.text
         route.fulfill(json=result.json())
@@ -73,6 +82,24 @@ def main():
         expect(mount.locator("option:checked")).to_have_text(slots[second])
         assert len(changes) == 2, len(changes)
         assert {fan.uid: fan.slot for fan in server.Layout.load(server.LAYOUT_PATH).units} == slots
+        flip = page.get_by_role("checkbox", name="Ring direction flipped")
+        flip.focus()
+        original = flip.element_handle()
+        page.keyboard.press("Space")
+        page.wait_for_function("(control) => !control.isConnected", arg=original)
+        expect(flip).to_be_checked()
+        expect(flip).to_be_focused(timeout=1500)
+
+        # A pending calibration save must not steal focus back once the
+        # operator has tabbed to another control.
+        original = flip.element_handle()
+        page.keyboard.press("Space")
+        page.focus("#sweep-btn")
+        assert len(changes) == 4, len(changes)
+        finish_flip(changes[3], False)
+        page.wait_for_function("(control) => !control.isConnected", arg=original)
+        expect(flip).not_to_be_checked()
+        expect(page.locator("#sweep-btn")).to_be_focused()
         assert not errors, errors
         browser.close()
 
