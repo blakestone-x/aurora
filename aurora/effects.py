@@ -274,7 +274,10 @@ def decode_image(data: bytes, max_dim: int = 128,
         else:
             f = frame.convert("RGB")
         f.thumbnail((max_dim, max_dim))
-        if img.format == "JPEG":
+        if img.format in ("JPEG", "PNG", "WEBP"):
+            # Compositing onto a new black canvas drops the source metadata.
+            if "exif" in frame.info:
+                f.info["exif"] = frame.info["exif"]
             # Phone cameras often store portrait photos sideways. Rotate or
             # mirror the small thumbnail, not another full-size camera image.
             f = ImageOps.exif_transpose(f)

@@ -70,7 +70,8 @@ stop the server, run `Remove-Item Env:AURORA_SIMULATE` and restart.
   Comet’s **Trail** controls the brightness of the fading path behind
   the head. Set it to zero for just the moving point.
 - **Image / GIF**: drop a file. It's sampled across the fan wall as
-  seen from the glass side. JPEGs follow the camera’s EXIF orientation.
+  seen from the glass side. JPEG, PNG, and WebP uploads follow the
+  camera’s EXIF orientation.
   Transparent areas stay dark; partial
   opacity dims the color. Each GIF upload starts at frame one and
   loops at the selected GIF fps. Changing speed keeps your place in the loop.
