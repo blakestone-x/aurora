@@ -139,8 +139,19 @@ async function patchUnit(patch, uid = selectedUid) {
   const r = await fetch('/api/layout/unit', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ uid, ...patch }),
-  });
-  await loadState(false);
+  }).catch(() => null);
+  const uncertain = !r || r.status >= 500;
+  // A lost response does not establish whether the server applied the edit.
+  // Re-read the layout instead of trusting the optimistic inspector value.
+  try {
+    await loadState(false);
+  } catch {
+    if (r?.ok) toast('layout saved — refresh to update preview', 'info', 'layout');
+    else if (r?.status === 409) toast('Fan mounts changed. Refresh the preview and retry.', 'err', 'layout');
+    else toast(uncertain ? 'could not confirm layout change — refresh to verify'
+                         : 'Layout not saved — refresh to update preview', 'err', 'layout');
+    return;
+  }
   buildUnits(vp.scene, state.layout);
   bridge?.setLayout(state.layout);
   ui.buildTree(state.layout, {
@@ -152,7 +163,8 @@ async function patchUnit(patch, uid = selectedUid) {
   // A mount edit can move both fans and change every fan's swap options.
   // Refresh the inspector for the current selection, not just the sender.
   if (selectedUid && (uid === selectedUid || patch.slot != null)) renderSelection(selectedUid);
-  if (r.ok) toast('layout saved', 'ok', 'layout');
+  if (r?.ok) toast('layout saved', 'ok', 'layout');
+  else if (uncertain) toast('could not confirm layout change — showing server layout', 'err', 'layout');
   else toast(r.status === 409 ? 'Fan mounts changed. Check the layout and retry.' : 'Layout not saved', 'err', 'layout');
 }
 

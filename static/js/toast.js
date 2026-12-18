@@ -11,6 +11,7 @@ export function toast(msg, kind = 'info', key = null) {
     const t = live.get(key);
     if (t.el.isConnected) {
       t.el.textContent = msg;
+      t.el.className = `toast ${kind}`;
       clearTimeout(t.timer);
       t.timer = setTimeout(() => dismiss(key, t.el), LIFE_MS);
       return;

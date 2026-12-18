@@ -1,6 +1,6 @@
 """Optional: python -m tests.mount_swap_browser with Playwright and Chromium.
 
-Hold a real preview-mode mount save while the operator selects another fan.
+Exercise real preview-mode layout saves, focus, and interrupted requests.
 """
 import os
 import re
@@ -18,6 +18,7 @@ from aurora import server
 def main():
     changes = []
     errors = []
+    failure = None
     client = TestClient(server.app)
     server.layout = server.Layout.default_from_led_ids(server.FALLBACK_LED_IDS)
     server.engine = server.Engine(server.bridge, server.layout)
@@ -32,6 +33,13 @@ def main():
                 finish_swap(route, second, slots[second], first)
             if len(changes) == 3:
                 finish_flip(route, True)
+            if len(changes) > 4:
+                if failure == "post":
+                    route.abort()
+                else:
+                    finish_flip(route, len(changes) in (6, 8), lost_reply=(failure == "reply"))
+        elif path == "/api/state" and failure == "refresh":
+            route.fulfill(status=503, json={"error": "busy"})
         elif path == "/api/presets":
             route.fulfill(json={"presets": []})
         elif path.startswith(("/api/identify/", "/static/")) or path in ("/", "/api/state"):
@@ -48,12 +56,15 @@ def main():
         assert result.status_code == 200, result.text
         route.fulfill(json=result.json())
 
-    def finish_flip(route, flipped):
+    def finish_flip(route, flipped, *, lost_reply=False):
         patch = route.request.post_data_json
         assert patch == {"uid": second, "flipped": flipped}, patch
         result = client.post("/api/layout/unit", json=patch)
         assert result.status_code == 200, result.text
-        route.fulfill(json=result.json())
+        if lost_reply:
+            route.abort()
+        else:
+            route.fulfill(json=result.json())
 
     with TemporaryDirectory() as tmp, sync_playwright() as pw:
         server.LAYOUT_PATH = Path(tmp) / "layout.json"
@@ -100,6 +111,42 @@ def main():
         page.wait_for_function("(control) => !control.isConnected", arg=original)
         expect(flip).not_to_be_checked()
         expect(page.locator("#sweep-btn")).to_be_focused()
+
+        notice = page.locator("#toasts .toast:not(.out)")
+        warning = "could not confirm layout change — showing server layout"
+        failure = "post"
+        flip.focus()
+        page.keyboard.press("Space")
+        try:
+            expect(notice).to_have_text(warning, timeout=1500)
+        except AssertionError as exc:
+            raise AssertionError(f"Lost POST feedback missing; browser errors: {errors}") from exc
+        expect(notice).to_have_class("toast err")
+        expect(flip).not_to_be_checked()
+        expect(flip).to_be_focused()
+
+        # The server can save a request even if its response never arrives.
+        failure = "reply"
+        original = flip.element_handle()
+        page.keyboard.press("Space")
+        page.wait_for_function("(control) => !control.isConnected", arg=original)
+        expect(notice).to_have_text(warning)
+        expect(flip).to_be_checked()
+
+        failure = "refresh"
+        page.keyboard.press("Space")
+        expect(notice).to_have_text("layout saved — refresh to update preview")
+        expect(notice).to_have_class("toast info")
+        expect(page.locator("#readout")).to_contain_text("flip Y")
+        assert not next(fan for fan in server.Layout.load(server.LAYOUT_PATH).units
+                        if fan.uid == second).flipped
+
+        failure = None
+        page.keyboard.press("Space")
+        expect(notice).to_have_text("layout saved")
+        expect(notice).to_have_class("toast ok")
+        expect(flip).to_be_checked()
+        assert len(changes) == 8, len(changes)
         assert not errors, errors
         browser.close()
 
