@@ -630,6 +630,27 @@ input[type="range"]:hover::-moz-range-thumb { border-color: var(--accent); backg
 #shell.show-mode #cam-presets { display: none; }
 #shell.show-mode #bridge { height: 26px; }
 
+/* ---------------------------------------------------------------- narrow console */
+@media (max-width: 800px) {
+  body { overflow-y: auto; }
+  #shell {
+    grid-template: "top" auto "tree" auto "view" auto "insp" auto / minmax(0, 1fr);
+    height: auto;
+    min-height: 100vh;
+  }
+  #statusbar { flex-wrap: wrap; min-height: 44px; gap: 4px 12px; padding: 8px 12px; }
+  #statusbar .sb-group { flex-wrap: wrap; gap: 4px 8px; }
+  #tree { max-height: 8rem; border-right: 0; border-bottom: 1px solid var(--line-hair); }
+  #viewport { height: clamp(20rem, 54svh, 32rem); }
+  #inspector { overflow: visible; border-left: 0; }
+  #shell.show-mode {
+    grid-template: "view" minmax(0, 1fr) / minmax(0, 1fr);
+    height: 100dvh;
+    min-height: 0;
+  }
+  #shell.show-mode #viewport { height: auto; }
+}
+
 /* ---------------------------------------------------------------- motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }

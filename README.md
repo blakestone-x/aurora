@@ -23,7 +23,8 @@ python -m aurora.server
 
 Set `AURORA_HOST` (and optionally `AURORA_PORT`) to bind another
 interface, e.g. a LAN or VPN IP so other devices can drive the wall
-while the host sits at its console:
+while the host sits at its console. On a narrow screen, the units, preview,
+and inspector stack vertically:
 
 ```powershell
 $env:AURORA_HOST = "192.168.1.50"; python -m aurora.server
