@@ -37,7 +37,9 @@ let bridge = null;
 async function loadState(build = true, signal) {
   const r = await fetch('/api/state', { signal });
   if (!r.ok) throw new Error('state unavailable');
-  state = await r.json();
+  const next = await r.json();
+  const effectChanged = state?.engine.effect !== next.engine.effect;
+  state = next;
   // A different unit can finish saving while a keyboard nudge is pending.
   for (const unit of state.layout.units) {
     const pending = pendingRotations.get(unit.uid);
@@ -59,6 +61,11 @@ async function loadState(build = true, signal) {
       onHover: (uid) => hoverUnit(uid, 'bridge'),
       onSelect: (uid) => selectUnit(uid),
     });
+  } else if (effectChanged) {
+    // This readback may learn about a different controller's selection before
+    // the stream does. A later frame with the same effect won't rebuild the UI.
+    ui.renderEffects(state, pickEffect);
+    ui.renderParams(state, changeParam);
   }
   ui.setBridgeStatus(state.bridge, totalLeds());
   if (state.telemetry) ui.setTelemetry(state.telemetry);

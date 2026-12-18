@@ -16,6 +16,7 @@ from aurora import server
 
 
 def main():
+    assert server.SIMULATE
     errors, sockets = [], []
     failure = None
     client = TestClient(server.app)
@@ -28,8 +29,12 @@ def main():
             route.fulfill(status=503, json={"error": "busy"})
         elif path == "/api/presets":
             route.fulfill(json={"presets": []})
-        elif path.startswith(("/api/effect/", "/static/")) or path in ("/", "/api/state"):
-            result = client.request(route.request.method, path)
+        elif path.startswith(("/api/effect/", "/api/identify/", "/static/")) or path in (
+            "/", "/api/state", "/api/layout/unit",
+        ):
+            request = route.request
+            data = request.post_data_json if request.post_data else None
+            result = client.request(request.method, path, json=data)
             route.fulfill(status=result.status_code, body=result.content,
                           content_type=result.headers["content-type"])
         else:
@@ -37,7 +42,10 @@ def main():
 
     with TemporaryDirectory() as tmp, sync_playwright() as pw:
         server.SETTINGS_PATH = Path(tmp) / "settings.json"
-        browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
+        server.LAYOUT_PATH = Path(tmp) / "layout.json"
+        browser = pw.chromium.launch(executable_path=(
+            os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH") or shutil.which("chromium")
+        ))
         page = browser.new_page(reduced_motion="reduce")
         page.on("pageerror", lambda err: errors.append(err))
         page.route("**/*", respond)
@@ -82,6 +90,23 @@ def main():
         expect(effects.locator(".active")).to_have_attribute("data-name", "helix")
         expect(pressed).to_have_attribute("data-name", "helix")
         expect(plasma).to_be_focused()
+
+        # If a layout save sees a newer effect before the socket reports it,
+        # the REST readback must update the controls too.
+        fan = next(unit for unit in server.layout.units if unit.uid == "fan-0")
+        page.get_by_role("button", name=f"{fan.uid} in {fan.slot}, {len(fan.led_ids)} LEDs").click()
+        flip = page.get_by_role("checkbox", name="Ring direction flipped")
+        flip.focus()
+        assert client.post("/api/effect/off").is_success
+        page.keyboard.press("Space")
+        expect(toasts).to_contain_text("layout saved")
+        assert page.evaluate("window.__aurora.state().engine.effect") == "off"
+        expect(pressed).to_have_attribute("data-name", "off", timeout=2000)
+        sockets[0].send(server.engine.meta_json())
+        expect(pressed).to_have_attribute("data-name", "off", timeout=2000)
+        expect(effects.locator(".active")).to_have_attribute("data-name", "off")
+        expect(page.locator("#params")).to_have_text("no adjustable parameters")
+        expect(flip).to_be_focused()
         assert not errors, errors
         browser.close()
 
