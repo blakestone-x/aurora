@@ -294,9 +294,18 @@ function updateReadout() {
   const x = (p.x * 0.5 + 0.5) * rect.width;
   const y = (-p.y * 0.5 + 0.5) * rect.height;
   const r = $('#readout');
-  r.style.left = `${Math.round(x)}px`;
-  r.style.top = `${Math.round(y)}px`;
-  r.style.visibility = (p.z > 1 || x < 0 || x > rect.width) ? 'hidden' : 'visible';
+  const offscreen = p.z < -1 || p.z > 1 || x < 0 || x > rect.width || y < 0 || y > rect.height;
+  r.style.visibility = offscreen ? 'hidden' : 'visible';
+  if (offscreen) return;
+
+  // Prefer the normal right-hand placement, but flip inward and clamp
+  // against the canvas when the selected unit is near an edge.
+  const { width, height } = r.getBoundingClientRect();
+  const gap = 14;
+  const left = x + gap + width > rect.width && x >= rect.width / 2 ? x - gap - width : x + gap;
+  const clamp = (v, max) => Math.max(0, Math.min(Math.round(v), Math.floor(max)));
+  r.style.left = `${clamp(left, rect.width - width)}px`;
+  r.style.top = `${clamp(y - height / 2, rect.height - height)}px`;
 }
 
 // ---------------------------------------------------------------- picking

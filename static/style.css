@@ -255,7 +255,10 @@ body {
 
 #readout {
   position: absolute;
-  min-width: 172px;
+  width: max-content;
+  min-width: min(172px, 100%);
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 8px 10px;
   background: rgba(14, 17, 22, 0.92);
   border: 1px solid var(--line);
@@ -263,7 +266,6 @@ body {
   font: 11px/1.6 var(--font-mono);
   color: var(--text);
   pointer-events: none;
-  transform: translate(14px, -50%);
 }
 #readout .r-uid { color: var(--accent); font-size: 12px; }
 #readout .r-k { color: var(--text-faint); }
