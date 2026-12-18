@@ -107,8 +107,29 @@ async function pickEffect(name) {
   ui.renderParams(state, changeParam);
 }
 
-async function changeParam(name, value, effect) {
-  if (state.engine.effect !== effect) return;
+// Order this controller's slider writes and preset captures. The server
+// still owns current state; this is not an atomic snapshot across clients.
+let paramQueue = Promise.resolve();
+const pendingParamEdits = new Set();
+const unconfirmedParams = new Map(); // effect → fields without a confirmed last write
+
+function changeParam(name, value, effect) {
+  const edit = paramQueue.then(() => writeParam(name, value, effect)).catch(() => false).then((confirmed) => {
+    if (confirmed === null) return; // effect already changed; the edit was never sent
+    const fields = unconfirmedParams.get(effect) ?? new Set();
+    if (confirmed) fields.delete(name);
+    else fields.add(name);
+    if (fields.size) unconfirmedParams.set(effect, fields);
+    else unconfirmedParams.delete(effect);
+  });
+  pendingParamEdits.add(edit);
+  paramQueue = edit;
+  edit.then(() => pendingParamEdits.delete(edit));
+  return edit;
+}
+
+async function writeParam(name, value, effect) {
+  if (state.engine.effect !== effect) return null;
   state.engine.params[name] = value;
   const r = await fetch(`/api/params?effect=${encodeURIComponent(effect)}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -116,6 +137,7 @@ async function changeParam(name, value, effect) {
   }).catch(() => null);
   if (r?.status === 409) toast('effect changed, slider edit not applied', 'err');
   else if (!r?.ok) toast('could not confirm effect settings', 'err');
+  return r?.ok === true;
 }
 
 // master: throttle slider drags and serialize them with preset changes.
@@ -201,10 +223,25 @@ async function savePreset() {
   const input = $('#preset-name');
   const name = input.value.trim();
   if (!name) { input.focus(); return; }
-  const r = await master.preset(() => saveLook(name), { saving: true });
+  // Capture both queues at the click. An edit made after it must go
+  // behind the save, rather than slipping into this preset's settings.
+  const effect = state.engine.effect;
+  const edits = [...pendingParamEdits];
+  let blocked = null;
+  const saving = master.preset(async () => {
+    await Promise.all(edits);
+    if (state.engine.effect !== effect) blocked = 'effect changed; check settings and retry';
+    else if (unconfirmedParams.has(effect)) blocked = 'effect edit not confirmed; adjust the slider or reload';
+    if (blocked) return null;
+    return saveLook(name);
+  }, { saving: true });
+  // A failed master flush may skip the save callback altogether. Keep
+  // earlier parameter edits ordered even if that happens.
+  paramQueue = Promise.allSettled([paramQueue, saving]).then(() => {});
+  const r = await saving;
   if (r === undefined) { input.focus(); input.select(); return; } // declined replacement
   if (!r) {
-    toast('preset not saved — retry Save', 'err', 'master');
+    toast(`preset not saved — ${blocked ?? 'retry Save'}`, 'err', 'master');
     return;
   }
   if (r.ok) {
