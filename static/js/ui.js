@@ -162,14 +162,43 @@ export function renderPresets(presets, { onApply, onDelete }) {
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'preset-del';
-    del.textContent = '×';
-    del.setAttribute('aria-label', `Delete preset ${p.name} (asks to confirm)`);
-    let arm = 0;
-    del.onclick = () => {
-      if (del.classList.contains('arm')) { clearTimeout(arm); onDelete(p.name); return; }
-      del.classList.add('arm');
-      del.textContent = 'sure?';
-      arm = setTimeout(() => { del.classList.remove('arm'); del.textContent = '×'; }, 2000);
+    let armed = false;
+    let pending = false;
+    function setArmed(value) {
+      armed = value;
+      del.classList.toggle('arm', value);
+      del.textContent = value ? 'Confirm' : '×';
+      del.setAttribute('aria-label', value
+        ? `Confirm deletion of preset ${p.name}`
+        : `Delete preset ${p.name} (asks to confirm)`);
+    }
+    setArmed(false);
+    del.addEventListener('blur', () => setArmed(false));
+    del.addEventListener('keydown', (e) => {
+      // Enter activates a native button on keydown, including auto-repeat.
+      if (e.key === 'Enter' && e.repeat) e.preventDefault();
+      if (e.key === 'Escape' && armed) {
+        e.preventDefault();
+        e.stopPropagation();
+        setArmed(false);
+      }
+    });
+    del.onclick = async () => {
+      if (pending) return;
+      if (!armed) {
+        setArmed(true);
+        del.focus({ preventScroll: true });
+        return;
+      }
+      setArmed(false);
+      pending = true;
+      del.setAttribute('aria-disabled', 'true');
+      try {
+        await onDelete(p.name);
+      } finally {
+        pending = false;
+        del.removeAttribute('aria-disabled');
+      }
     };
     row.append(apply, del);
     box.appendChild(row);
