@@ -411,6 +411,9 @@ input[type="range"]:hover::-moz-range-thumb { border-color: var(--accent); backg
   width: 140px;
 }
 #unit input[type="checkbox"] { accent-color: var(--accent); }
+#unit .rotation-tools { display: flex; align-items: center; gap: 4px; }
+#unit .rotation-tools input { width: 72px; }
+#unit .rotation-tools .btn { width: auto; min-width: 44px; min-height: 44px; justify-content: center; padding: 4px; }
 
 #stop-calibration-btn { margin-top: 6px; }
 .btn {

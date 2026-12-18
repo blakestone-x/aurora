@@ -65,7 +65,8 @@ stop the server, run `Remove-Item Env:AURORA_SIMULATE` and restart.
 - **Click a fan** in the 3D view: selects it, and the physical fan
   blinks (LED 0 red, LED 1 green, others white) so you can match screen
   to metal. Set its slot, rotation offset, and flipped flag until the
-  twin matches reality. Pick a mount marked **⇄** to exchange slots
+  twin matches reality. Tap **−5°** or **+5°** to nudge ring rotation, or use
+  the existing arrow shortcuts. Pick a mount marked **⇄** to exchange slots
   with the indicated fan. Rotation and flip stay with each fan.
 - **Effects** rail: pick an effect, drag its parameters live.
   Comet’s **Trail** controls the brightness of the fading path behind

@@ -355,7 +355,7 @@ export function renderParams(state, onChange) {
 // calibration edit rebuilds it. Keep the active identify target, not a timer.
 let identifyingUid = null;
 
-export function renderUnitEditor(state, uid, { onPatch, onIdentify }) {
+export function renderUnitEditor(state, uid, { onPatch, onIdentify, onRotate, onNudge }) {
   const box = $('#unit');
   const unit = state.layout.units.find((u) => u.uid === uid);
   if (!unit) {
@@ -391,7 +391,13 @@ export function renderUnitEditor(state, uid, { onPatch, onIdentify }) {
     <div class="row"><span class="uid">${unit.uid}</span><span class="val">${unit.led_ids.length} LED</span></div>
     <div class="row"><span>position</span><span class="val">${px.toFixed(0)} ${py.toFixed(0)} ${pz.toFixed(0)} mm</span></div>
     <div class="row"><span>slot</span><select id="u-slot" aria-label="Mount slot">${slotOptions}</select></div>
-    <div class="row"><span>rotation</span><input id="u-rot" type="number" step="5" value="${unit.rotation_deg}" aria-label="Ring rotation, degrees"></div>
+    <div class="row"><span>rotation</span>
+      <div class="rotation-tools" role="group" aria-label="Ring rotation controls">
+        <button type="button" id="u-rot-minus" class="btn" aria-label="Decrease ring rotation by 5 degrees">−5°</button>
+        <input id="u-rot" type="number" step="5" value="${unit.rotation_deg}" aria-label="Ring rotation, degrees">
+        <button type="button" id="u-rot-plus" class="btn" aria-label="Increase ring rotation by 5 degrees">+5°</button>
+      </div>
+    </div>
     <div class="row"><span>flipped</span><input id="u-flip" type="checkbox" ${unit.flipped ? 'checked' : ''} aria-label="Ring direction flipped"></div>
     <button id="identify-btn" class="btn">IDENTIFY <span class="dim">LED 0 red · 1 green</span></button>`;
   $('#u-slot').disabled = !moves.size;
@@ -399,10 +405,21 @@ export function renderUnitEditor(state, uid, { onPatch, onIdentify }) {
     const patch = moves.get(e.target.value);
     if (patch) onPatch(patch);
   };
-  $('#u-rot').onchange = (e) => {
-    const v = parseFloat(e.target.value);
-    if (Number.isFinite(v)) onPatch({ rotation_deg: v });
+  const rotation = $('#u-rot');
+  rotation.onchange = () => {
+    const angle = rotation.valueAsNumber;
+    if (Number.isFinite(angle)) onRotate(uid, angle);
   };
+  for (const [id, delta] of [['#u-rot-minus', -5], ['#u-rot-plus', 5]]) {
+    const nudge = $(id);
+    nudge.onclick = () => {
+      if (document.activeElement === rotation) rotation.blur();
+      onNudge(uid, delta);
+    };
+    nudge.onkeydown = (e) => {
+      if (e.key === 'Enter' && e.repeat) e.preventDefault();
+    };
+  }
   $('#u-flip').onchange = (e) => onPatch({ flipped: e.target.checked });
   const btn = $('#identify-btn');
   btn.dataset.uid = unit.uid;

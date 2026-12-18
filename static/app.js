@@ -24,6 +24,7 @@ let state = null;         // /api/state payload
 let presets = [];         // /api/presets payload
 let selectedUid = null;
 const pendingRotations = new Map(); // uid → { angle, timer }
+const rotationInFlight = new Map(); // uid → angle
 let hoveredUid = null;
 let showMode = false;
 
@@ -131,7 +132,7 @@ const master = masterControls(async (body) => {
 
 async function patchUnit(patch, uid = selectedUid) {
   if (!uid) return;
-  // A direct edit of the rotation field supersedes earlier arrow presses.
+  // A scheduled rotation is now in flight; keep other units’ drafts.
   if (patch.rotation_deg != null) {
     clearTimeout(pendingRotations.get(uid)?.timer);
     pendingRotations.delete(uid);
@@ -273,7 +274,9 @@ function selectUnit(uid) {
 }
 
 function renderSelection(uid) {
-  ui.renderUnitEditor(state, uid, { onPatch: patchUnit, onIdentify: identify });
+  ui.renderUnitEditor(state, uid, {
+    onPatch: patchUnit, onIdentify: identify, onRotate: queueUnitRotation, onNudge: nudgeUnit,
+  });
   const readout = $('#readout');
   const unit = state.layout.units.find((u) => u.uid === uid);
   if (unit) {
@@ -542,6 +545,38 @@ function paletteActions() {
 const palette = createPalette(paletteActions);
 const keys = createKeysOverlay();
 
+function queueUnitRotation(uid, angle) {
+  const unit = state.layout.units.find((u) => u.uid === uid);
+  if (!unit) return;
+  // Coalesce typed edits and nudges for this unit into the same save.
+  unit.rotation_deg = angle;
+  clearTimeout(pendingRotations.get(uid)?.timer);
+  const timer = setTimeout(() => flushUnitRotation(uid), 180);
+  pendingRotations.set(uid, { angle, timer });
+}
+
+async function flushUnitRotation(uid) {
+  const pending = pendingRotations.get(uid);
+  if (!pending) return;
+  pending.timer = null;
+  if (rotationInFlight.has(uid)) return;
+  rotationInFlight.set(uid, pending.angle);
+  try {
+    await patchUnit({ rotation_deg: pending.angle }, uid);
+  } finally {
+    rotationInFlight.delete(uid);
+    // A newer draft may have finished debouncing during the first save.
+    if (pendingRotations.get(uid)?.timer === null) await flushUnitRotation(uid);
+  }
+}
+
+function nudgeUnit(uid, delta) {
+  const unit = state.layout.units.find((u) => u.uid === uid);
+  if (!unit) return;
+  const base = pendingRotations.get(uid)?.angle ?? rotationInFlight.get(uid) ?? unit.rotation_deg;
+  queueUnitRotation(uid, ((base + delta) % 360 + 360) % 360);
+}
+
 // ---------------------------------------------------------------- keyboard
 addEventListener('keydown', (e) => {
   if ($('#shell').inert) return;
@@ -574,17 +609,7 @@ addEventListener('keydown', (e) => {
   }
   if (selectedUid && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
     e.preventDefault();
-    const unit = state.layout.units.find((u) => u.uid === selectedUid);
-    if (!unit) return;
-    const delta = (e.key === 'ArrowLeft' || e.key === 'ArrowDown') ? -5 : 5;
-    // accumulate locally; PATCH once the key settles — auto-repeat would
-    // otherwise fire a POST + full scene rebuild per repeat
-    const uid = unit.uid;
-    const angle = ((unit.rotation_deg + delta) % 360 + 360) % 360;
-    unit.rotation_deg = angle;
-    clearTimeout(pendingRotations.get(uid)?.timer);
-    const timer = setTimeout(() => patchUnit({ rotation_deg: angle }, uid), 180);
-    pendingRotations.set(uid, { angle, timer });
+    nudgeUnit(selectedUid, (e.key === 'ArrowLeft' || e.key === 'ArrowDown') ? -5 : 5);
   }
 });
 

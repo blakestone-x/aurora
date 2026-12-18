@@ -12,24 +12,38 @@ from aurora import server
 
 
 def main():
-    calls, errors = [], []
+    calls, errors, patches, held = [], [], [], []
+    hold_rotation = False
     client = TestClient(server.app)
+
+    def persist_route(route, path):
+        result = client.request(route.request.method, path,
+                                json=route.request.post_data_json if path == "/api/layout/unit" else None)
+        route.fulfill(status=result.status_code, body=result.content,
+                      content_type=result.headers["content-type"])
 
     def respond(route):
         path = urlsplit(route.request.url).path
         method = route.request.method
         if method == "POST":
             calls.append(path)
-        if path.startswith(("/static/", "/api/effect/", "/api/identify/")) or path in ("/", "/api/state", "/api/presets"):
-            result = client.request(method, path)
-            route.fulfill(status=result.status_code, body=result.content,
-                          content_type=result.headers["content-type"])
+        if path == "/api/layout/unit":
+            patches.append(route.request.post_data_json)
+            if hold_rotation:
+                held.append(route)
+                return
+        if path.startswith(("/static/", "/api/effect/", "/api/identify/")) or path in (
+            "/", "/api/state", "/api/presets", "/api/layout/unit"
+        ):
+            persist_route(route, path)
         else:
             route.abort()
 
     with TemporaryDirectory() as tmp, sync_playwright() as pw:
         server.SETTINGS_PATH = Path(tmp) / "settings.json"
         server.PRESETS_PATH = Path(tmp) / "presets.json"
+        server.LAYOUT_PATH = Path(tmp) / "layout.json"
+        assert client.post("/api/layout/unit", json={"uid": "fan-0", "rotation_deg": 357.5}).is_success
         browser = pw.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
         phone = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True,
                                  has_touch=True, reduced_motion="no-preference")
@@ -120,6 +134,55 @@ def main():
         pan_callout(0, 1.3)
         expect(readout).to_be_hidden()
         assert calls == ["/api/effect/plasma", "/api/identify/fan-0"], calls
+
+        increase = phone.get_by_role("button", name="Increase ring rotation by 5 degrees")
+        decrease = phone.get_by_role("button", name="Decrease ring rotation by 5 degrees")
+        rotation = phone.get_by_role("spinbutton", name="Ring rotation, degrees")
+        expect(increase).to_be_visible(timeout=1500)
+        expect(rotation).to_have_value("357.5")
+        increase.tap()
+        expect(rotation).to_have_value("2.5")
+        assert patches == [{"uid": "fan-0", "rotation_deg": 2.5}], patches
+
+        decrease.focus()
+        phone.keyboard.down("Enter")
+        phone.keyboard.down("Enter")  # One held activation, not two button taps.
+        phone.keyboard.up("Enter")
+        expect(rotation).to_have_value("357.5")
+        expect(decrease).to_be_focused()
+        assert patches[-1] == {"uid": "fan-0", "rotation_deg": 357.5}, patches
+        assert len(patches) == 2, patches
+
+        phone.keyboard.press("ArrowRight")
+        expect(rotation).to_have_value("2.5")
+        expect(decrease).to_be_focused()
+        assert patches[-1] == {"uid": "fan-0", "rotation_deg": 2.5}, patches
+        assert len(patches) == 3, patches
+        # Leaving a typed angle for a nudge must use the typed draft and
+        # send the combined result, not a stale offset or a duplicate save.
+        rotation.fill("22.5")
+        increase.tap()
+        expect(rotation).to_have_value("27.5")
+        assert patches[-1] == {"uid": "fan-0", "rotation_deg": 27.5}, patches
+        assert len(patches) == 4, patches
+        layout = server.Layout.load(server.LAYOUT_PATH)
+        assert next(u.rotation_deg for u in layout.units if u.uid == "fan-0") == 27.5
+
+        hold_rotation = True
+        with phone.expect_request("**/api/layout/unit"):
+            increase.tap()
+        increase.tap()
+        phone.wait_for_timeout(350)  # Let the newer draft’s debounce mature.
+        assert len(held) == 1 and len(patches) == 5, patches
+        assert patches[-1]["rotation_deg"] == 32.5
+        hold_rotation = False
+        with phone.expect_response(lambda response: response.url.endswith("/api/layout/unit") and
+                                   response.request.post_data_json["rotation_deg"] == 37.5):
+            persist_route(held[0], "/api/layout/unit")
+        expect(rotation).to_have_value("37.5")
+        assert len(patches) == 6, patches
+        layout = server.Layout.load(server.LAYOUT_PATH)
+        assert next(u.rotation_deg for u in layout.units if u.uid == "fan-0") == 37.5
 
         desktop = browser.new_page(viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
         desktop.route("**/*", respond)
