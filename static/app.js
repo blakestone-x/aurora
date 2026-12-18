@@ -187,9 +187,9 @@ async function patchUnit(patch, uid = selectedUid) {
   ui.buildTree(state.layout, {
     onHover: (uid) => hoverUnit(uid, 'tree'),
     onSelect: (uid) => selectUnit(uid),
+    selectedUid,
   });
   setSelected(selectedUid);
-  ui.setTreeSelected(selectedUid);
   // A mount edit can move both fans and change every fan's swap options.
   // Refresh the inspector for the current selection, not just the sender.
   if (selectedUid && (uid === selectedUid || patch.slot != null)) renderSelection(selectedUid);

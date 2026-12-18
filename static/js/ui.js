@@ -215,8 +215,10 @@ const GROUPS = [
 
 const rowByUid = new Map();
 
-export function buildTree(layout, { onHover, onSelect }) {
+export function buildTree(layout, { onHover, onSelect, selectedUid = null }) {
   const box = $('#tree-groups');
+  const active = document.activeElement;
+  const focusedUid = active && box.contains(active) ? active.dataset.uid : null;
   box.innerHTML = '';
   rowByUid.clear();
   for (const g of GROUPS) {
@@ -232,6 +234,7 @@ export function buildTree(layout, { onHover, onSelect }) {
       const row = document.createElement('button');
       row.className = 'tree-row';
       row.type = 'button';
+      row.dataset.uid = u.uid;
       row.setAttribute('aria-label', `${u.uid} in ${u.slot}, ${u.led_ids.length} LEDs`);
       row.innerHTML = `
         <span class="swatch" aria-hidden="true"></span>
@@ -247,6 +250,9 @@ export function buildTree(layout, { onHover, onSelect }) {
     }
     box.appendChild(div);
   }
+  setTreeSelected(selectedUid);
+  // A readback can move this fan to another group without changing its identity.
+  if (focusedUid) rowByUid.get(focusedUid)?.focus({ preventScroll: true });
 }
 
 export function updateSwatches(meanColorFn) {
@@ -261,7 +267,10 @@ export function setTreeHover(uid) {
 }
 
 export function setTreeSelected(uid) {
-  for (const [id, row] of rowByUid) row.classList.toggle('active', id === uid);
+  for (const [id, row] of rowByUid) {
+    row.classList.toggle('active', id === uid);
+    row.setAttribute('aria-pressed', String(id === uid));
+  }
 }
 
 // ---------------------------------------------------------------- effects
