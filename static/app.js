@@ -26,6 +26,7 @@ let selectedUid = null;
 const pendingRotations = new Map(); // uid → { angle, timer }
 let hoveredUid = null;
 let showMode = false;
+let ready = false;
 
 const canvas = $('#scene');
 const vp = createViewport(canvas);
@@ -33,8 +34,8 @@ let rig = null;
 let bridge = null;
 
 // ---------------------------------------------------------------- REST
-async function loadState(build = true) {
-  const r = await fetch('/api/state');
+async function loadState(build = true, signal) {
+  const r = await fetch('/api/state', { signal });
   if (!r.ok) throw new Error('state unavailable');
   state = await r.json();
   // A different unit can finish saving while a keyboard nudge is pending.
@@ -64,8 +65,8 @@ async function loadState(build = true) {
   if (state.master) ui.updateMaster(state.master);
 }
 
-async function loadPresets() {
-  const r = await fetch('/api/presets').catch(() => null);
+async function loadPresets(signal) {
+  const r = await fetch('/api/presets', { signal }).catch(() => null);
   const result = await r?.json().catch(() => null);
   if (!r?.ok || !Array.isArray(result?.presets)) {
     presets = [];
@@ -515,6 +516,7 @@ const keys = createKeysOverlay();
 
 // ---------------------------------------------------------------- keyboard
 addEventListener('keydown', (e) => {
+  if (!ready) return;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'k') {
     e.preventDefault();
@@ -604,10 +606,45 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-await loadState();
-await loadPresets();
+async function withStartupDeadline(load) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    return await load(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function loadInitialState() {
+  const status = $('#startup-status');
+  const retry = $('#startup-retry');
+  let retried = false;
+  while (true) {
+    try {
+      await withStartupDeadline((signal) => loadState(true, signal));
+      return retried;
+    } catch {
+      status.textContent = 'Could not load Aurora. Check the connection and retry.';
+      retry.hidden = false;
+      retry.disabled = false;
+      retry.focus();
+      await new Promise((resolve) => retry.addEventListener('click', resolve, { once: true }));
+      retried = true;
+      retry.disabled = true;
+      status.textContent = 'Connecting to Aurora…';
+    }
+  }
+}
+
+const recovered = await loadInitialState();
+await withStartupDeadline(loadPresets);
 resize();
 rig.frameInitial();
+ready = true;
+$('#shell').inert = false;
+$('#startup').hidden = true;
+if (recovered) ($('#effects .active') ?? $('#effects button'))?.focus();
 requestAnimationFrame(loop);
 
 // debug params: ?show=1 enters show mode, ?palette=1 opens the palette

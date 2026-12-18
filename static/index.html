@@ -13,7 +13,11 @@
 </script>
 </head>
 <body>
-<div id="shell">
+<div id="startup">
+  <p id="startup-status" role="status">Connecting to Aurora…</p>
+  <button type="button" class="btn" id="startup-retry" hidden>Retry connection</button>
+</div>
+<div id="shell" inert>
 
   <header id="statusbar">
     <div class="sb-group">
