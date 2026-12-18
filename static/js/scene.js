@@ -13,7 +13,14 @@ export const BLOOM_LAYER = 1;
 const VOID = 0x08090c;
 
 export function createViewport(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  } catch (cause) {
+    const error = new Error('Could not create the preview renderer.', { cause });
+    error.name = 'AuroraRendererError';
+    throw error;
+  }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.NoToneMapping;
 

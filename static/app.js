@@ -26,7 +26,6 @@ let selectedUid = null;
 const pendingRotations = new Map(); // uid → { angle, timer }
 let hoveredUid = null;
 let showMode = false;
-let ready = false;
 
 const canvas = $('#scene');
 const vp = createViewport(canvas);
@@ -516,7 +515,7 @@ const keys = createKeysOverlay();
 
 // ---------------------------------------------------------------- keyboard
 addEventListener('keydown', (e) => {
-  if (!ready) return;
+  if ($('#shell').inert) return;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'k') {
     e.preventDefault();
@@ -641,7 +640,6 @@ const recovered = await loadInitialState();
 await withStartupDeadline(loadPresets);
 resize();
 rig.frameInitial();
-ready = true;
 $('#shell').inert = false;
 $('#startup').hidden = true;
 if (recovered) ($('#effects .active') ?? $('#effects button'))?.focus();
