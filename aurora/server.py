@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .bridge import Bridge, SIMULATE
 from .engine import Engine
-from .effects import catalog
+from .effects import ImageFrameLimitError, catalog
 from .layout import InvalidRotation, Layout, SLOTS, SlotConflict
 from .presets import PresetReadError, preset_name, read_presets
 
@@ -202,7 +202,10 @@ async def stop_calibration():
 @app.post("/api/image")
 async def upload_image(file: UploadFile):
     data = await file.read()
-    ok = engine.load_image(data)
+    try:
+        ok = engine.load_image(data)
+    except ImageFrameLimitError as e:
+        return JSONResponse({"ok": False, "error": "frame_limit", "limit": e.limit}, status_code=400)
     if ok:
         _save_settings()
     return JSONResponse({"ok": ok}, status_code=200 if ok else 400)

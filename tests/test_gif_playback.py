@@ -3,8 +3,10 @@ from io import BytesIO
 from types import SimpleNamespace
 
 import numpy as np
-from PIL import Image
+import pytest
+from PIL import Image, ImageSequence
 
+from aurora.effects import ImageFrameLimitError, decode_image
 from aurora.engine import Engine
 from aurora.layout import Layout
 
@@ -91,3 +93,20 @@ def test_upload_mid_fade_sends_first_frame_without_old_effect(monkeypatch):
     monkeypatch.setattr(engine._stop, "is_set", iter([False, True]).__next__)
     engine._run()
     assert frames == [[(255, 0, 0)] * 8]
+
+
+def test_decoder_stops_before_converting_first_frame_over_limit(monkeypatch):
+    data = animation()
+    frames_probed = []
+
+    def lazy_frames(_):
+        for index in range(3):
+            frames_probed.append(index)
+            yield Image.new("RGB", (1, 1)) if index < 2 else object()
+        raise AssertionError("decoder read past the first excess frame")
+
+    monkeypatch.setattr(ImageSequence, "Iterator", lazy_frames)
+    with pytest.raises(ImageFrameLimitError) as error:
+        decode_image(data, max_frames=2)
+    assert error.value.limit == 2
+    assert frames_probed == [0, 1, 2]

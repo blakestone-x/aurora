@@ -256,15 +256,26 @@ class Off(Effect):
         return np.zeros((positions.shape[0], 3), dtype=np.uint8)
 
 
+class ImageFrameLimitError(ValueError):
+    def __init__(self, limit: int):
+        self.limit = limit
+        super().__init__(f"image exceeds {limit} frames")
+
+
 def decode_image(data: bytes, max_dim: int = 128,
                  max_frames: int = 240) -> list[np.ndarray]:
     """Decode an image/GIF to downscaled RGB frames. We only ever sample
-    ~a hundred LED positions, so full resolution is wasted memory."""
+    ~a hundred LED positions, so full resolution is wasted memory.
+    Reject an oversized animation rather than looping an incomplete prefix."""
     from io import BytesIO
     from PIL import Image, ImageOps, ImageSequence
     img = Image.open(BytesIO(data))
     frames = []
-    for frame in ImageSequence.Iterator(img):
+    for index, frame in enumerate(ImageSequence.Iterator(img)):
+        # Probe only one frame past the limit; n_frames can scan the entire
+        # file for lazy formats like GIF. Do not convert the extra frame.
+        if index >= max_frames:
+            raise ImageFrameLimitError(max_frames)
         # LEDs have no background layer. Composite before resizing so hidden
         # colors in transparent pixels cannot bleed into neighboring LEDs.
         if "A" in frame.getbands() or "transparency" in frame.info:
@@ -282,8 +293,6 @@ def decode_image(data: bytes, max_dim: int = 128,
             # mirror the small thumbnail, not another full-size camera image.
             f = ImageOps.exif_transpose(f)
         frames.append(np.asarray(f))
-        if len(frames) >= max_frames:
-            break
     return frames
 
 

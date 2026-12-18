@@ -77,6 +77,7 @@ stop the server, run `Remove-Item Env:AURORA_SIMULATE` and restart.
   Transparent areas stay dark; partial
   opacity dims the color. Each GIF upload starts at frame one and
   loops at the selected GIF fps. Changing speed keeps your place in the loop.
+  Animations over 240 frames are rejected without interrupting the current effect.
 - **Show Mode**: press **F**, or tap **Enter Show Mode** on a narrow or touch
   screen. Drag to orbit without selecting units or triggering Identify.
   Press **Esc** or tap **Exit Show Mode** to restore the normal console.
@@ -100,7 +101,7 @@ All control is REST; the WebSocket is a one-way preview stream.
 | `/api/identify/{uid}` | POST | — | Blink a unit (LED 0 red, LED 1 green) for ~6s |
 | `/api/calibration/stop` | POST | — | End both Identify and Sweep without changing the show |
 | `/api/sweep` | POST | `{per_unit?: 1..10}` | Light each unit white in chain order |
-| `/api/image` | POST | multipart `file` | Upload image/GIF for the `image` effect. 400 on bad data |
+| `/api/image` | POST | multipart `file` | Upload image/GIF for the `image` effect. 400 on bad data or more than 240 frames (`error: "frame_limit"`) |
 | `/api/presets` | GET | — | `{presets: [{name, effect, params, master}]}` |
 | `/api/presets` | POST | `{name, createOnly?: boolean}` | Save the current effect + params + master as a preset |
 | `/api/presets/{name}/apply` | POST | — | Apply a preset. 404 on unknown name. 409 if an image upload is required |

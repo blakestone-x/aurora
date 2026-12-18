@@ -13,7 +13,7 @@ from collections import deque
 import numpy as np
 
 from .bridge import Bridge
-from .effects import EFFECTS, Effect, decode_image
+from .effects import EFFECTS, Effect, ImageFrameLimitError, decode_image
 from .layout import Layout
 
 log = logging.getLogger("aurora.engine")
@@ -172,6 +172,9 @@ class Engine:
     def load_image(self, data: bytes) -> bool:
         try:
             frames = decode_image(data)   # heavy work OUTSIDE the render lock
+        except ImageFrameLimitError:
+            # Let the upload route explain the limit. Do not change playback.
+            raise
         except Exception as e:
             log.warning("image decode failed: %s", e)
             return False

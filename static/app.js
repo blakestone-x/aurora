@@ -441,9 +441,14 @@ async function sendImage(file) {
     const res = await fetch('/api/image', { method: 'POST', body: fd }).catch(() => null);
     if (!res) return uploadError('could not confirm upload — check connection and retry');
     if (!res.ok) {
-      return uploadError(res.status === 400
-        ? 'could not decode that file — PNG, JPG or GIF'
-        : `upload failed (HTTP ${res.status})`);
+      if (res.status === 400) {
+        const failure = await res.json().catch(() => null);
+        if (failure?.error === 'frame_limit' && Number.isSafeInteger(failure.limit) && failure.limit > 0) {
+          return uploadError(`animation has too many frames (max ${failure.limit}) — shorten it and retry`);
+        }
+        return uploadError('could not decode that file — PNG, JPG or GIF');
+      }
+      return uploadError(`upload failed (HTTP ${res.status})`);
     }
     try {
       await loadState(false);
