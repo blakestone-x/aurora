@@ -630,6 +630,18 @@ input[type="range"]:hover::-moz-range-thumb { border-color: var(--accent); backg
 #shell.show-mode #cam-presets { display: none; }
 #shell.show-mode #bridge { height: 26px; }
 
+/* Touch cannot use the desktop Show Mode shortcut. */
+.btn.show-control { display: none; width: auto; min-height: 44px; flex: none; }
+@media (max-width: 800px), (pointer: coarse) {
+  #show-enter, #show-exit:not([hidden]) { display: inline-flex; align-items: center; }
+  #show-exit {
+    position: absolute;
+    top: 12px; right: 12px;
+    background: var(--bg-panel);
+  }
+  #show-chip { display: none; }
+}
+
 /* ---------------------------------------------------------------- narrow console */
 @media (max-width: 800px) {
   body { overflow-y: auto; }

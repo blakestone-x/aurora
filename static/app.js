@@ -453,10 +453,17 @@ $('#stop-calibration-btn').onclick = stopCalibration;
 
 // ---------------------------------------------------------------- show mode
 let showTimer = 0;
-function setShowMode(on) {
+const enterShow = $('#show-enter');
+const exitShow = $('#show-exit');
+enterShow.onclick = () => setShowMode(true, true);
+exitShow.onclick = () => setShowMode(false, true);
+
+function setShowMode(on, moveFocus = false) {
   if (on === showMode) return;
+  const restoreEntry = !on && document.activeElement === exitShow;
   pendingPick = null;
   showMode = on;
+  exitShow.hidden = !on;
   const shell = $('#shell');
   clearTimeout(showTimer);
   if (on) {
@@ -476,6 +483,7 @@ function setShowMode(on) {
     $('#show-chip').classList.remove('on');
     resize();
   }
+  if (moveFocus || restoreEntry) (on ? exitShow : enterShow).focus({ preventScroll: true });
 }
 
 let chipTimer = 0;
