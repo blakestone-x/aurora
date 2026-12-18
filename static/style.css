@@ -359,6 +359,9 @@ input[type="range"]:hover::-moz-range-thumb { border-color: var(--accent); backg
 /* dropzone */
 #drop {
   display: block;
+  width: 100%;
+  background: transparent;
+  font: inherit;
   border: 1px dashed var(--line);
   padding: 18px 10px;
   text-align: center;
@@ -367,6 +370,7 @@ input[type="range"]:hover::-moz-range-thumb { border-color: var(--accent); backg
   cursor: pointer;
   transition: border-color 120ms var(--ease), color 120ms var(--ease);
 }
+#drop-status { display: block; }
 #drop:hover, #drop.over, #drop:focus-visible { border-color: var(--accent); color: var(--accent); }
 #drop:has(+ #file:disabled) { cursor: progress; overflow-wrap: anywhere; }
 #drop.err { border-color: var(--bad); color: var(--bad); }

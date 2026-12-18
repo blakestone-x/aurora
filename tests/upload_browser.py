@@ -14,7 +14,7 @@ from aurora.server import STATIC, state
 
 
 def main():
-    uploads = []
+    uploads, choosers = [], []
     errors = []
 
     def respond(route):
@@ -44,21 +44,35 @@ def main():
         browser = pw.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
         page = browser.new_page(reduced_motion="reduce")
         page.on("pageerror", lambda err: errors.append(err))
+        page.on("filechooser", lambda chooser: choosers.append(chooser))
         page.route("**/*", respond)
         page.route_web_socket("**/ws", lambda ws: None)
         page.goto("http://aurora.test/")
         page.wait_for_function("!!window.__aurora", timeout=5000)
-        picker, drop = page.locator("#file"), page.locator("#drop")
+        picker = page.locator("#file")
+        drop = page.get_by_role("button", name="Upload image or GIF")
+        expect(drop).to_have_count(1, timeout=1500)
         fixture = {"name": "test.gif", "mimeType": "image/gif", "buffer": b"mock"}
-        picker.set_input_files(fixture)
+        drop.focus()
+        with page.expect_file_chooser() as keyboard_choice:
+            page.keyboard.press("Space")
+        keyboard_choice.value.set_files(fixture)
         expect(drop).to_contain_text("could not confirm", timeout=2000)
         expect(picker).to_be_enabled()
-        picker.set_input_files(fixture)
+        expect(drop).to_be_enabled()
+        with page.expect_file_chooser() as mouse_choice:
+            drop.click()
+        mouse_choice.value.set_files(fixture)
         expect(drop).to_contain_text("could not decode")
+        with page.expect_file_chooser() as retry_choice:
+            page.keyboard.press("Enter")
         with page.expect_request("**/api/image"):
-            picker.set_input_files(fixture)
+            retry_choice.value.set_files(fixture)
         expect(picker).to_be_disabled()
+        expect(drop).to_be_disabled()
+        expect(drop).to_be_focused()
         expect(drop).to_contain_text("uploading")
+        page.keyboard.press("Space")  # No second picker while upload is pending.
         drop.evaluate("""el => {
             const dataTransfer = new DataTransfer();
             dataTransfer.items.add(new File(['mock'], 'other.gif'));
@@ -66,10 +80,13 @@ def main():
         }""")
         expect(page.locator("#toasts")).to_contain_text("already in progress")
         assert len(uploads) == 3
+        assert len(choosers) == 3
         uploads[-1].fulfill(json={"ok": True})
         expect(drop).to_contain_text("image loaded")
         expect(drop).to_contain_text("refresh")
         expect(picker).to_be_enabled()
+        expect(drop).to_be_enabled()
+        expect(drop).to_be_focused()
         picker.set_input_files(fixture)
         expect(picker).to_be_disabled()
         uploads[-1].fulfill(json={"ok": True})

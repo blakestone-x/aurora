@@ -82,7 +82,10 @@
     </section>
     <section>
       <h2 class="panel-h">IMAGE / GIF</h2>
-      <label id="drop" aria-live="polite" for="file" tabindex="0">drop or click — projected through the case volume</label>
+      <button id="drop" type="button" aria-labelledby="drop-title" aria-describedby="drop-status">
+        <span id="drop-title">Upload image or GIF</span>
+        <span id="drop-status" aria-live="polite">drop or click — projected through the case volume</span>
+      </button>
       <input type="file" id="file" accept="image/*" hidden>
     </section>
     <section>

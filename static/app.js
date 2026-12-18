@@ -375,6 +375,7 @@ document.querySelectorAll('#cam-presets button').forEach((b) => {
 // ---------------------------------------------------------------- image upload
 const fileInput = $('#file');
 const drop = $('#drop');
+const dropStatus = $('#drop-status');
 fileInput.onchange = () => fileInput.files[0] && sendImage(fileInput.files[0]);
 drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
 drop.ondragleave = () => drop.classList.remove('over');
@@ -383,17 +384,17 @@ drop.ondrop = (e) => {
   drop.classList.remove('over');
   if (e.dataTransfer.files[0]) sendImage(e.dataTransfer.files[0]);
 };
-drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } };
+drop.onclick = () => { if (!fileInput.disabled) fileInput.click(); };
 
-const DROP_DEFAULT = drop.textContent;
+const DROP_DEFAULT = dropStatus.textContent;
 let dropErrTimer = 0;
 function uploadError(reason) {
   drop.classList.add('err');
-  drop.textContent = reason;
+  dropStatus.textContent = reason;
   toast(reason, 'err');
   dropErrTimer = setTimeout(() => {
     drop.classList.remove('err');
-    drop.textContent = DROP_DEFAULT;
+    dropStatus.textContent = DROP_DEFAULT;
   }, 4000);
 }
 
@@ -406,9 +407,10 @@ async function sendImage(file) {
   }
   fileInput.value = ''; // allow retrying the same file
   fileInput.disabled = true;
+  drop.setAttribute('aria-disabled', 'true');
   clearTimeout(dropErrTimer);
   drop.classList.remove('err');
-  drop.textContent = 'uploading — ' + file.name;
+  dropStatus.textContent = 'uploading — ' + file.name;
   try {
     const fd = new FormData();
     fd.append('file', file);
@@ -424,12 +426,13 @@ async function sendImage(file) {
     } catch {
       return uploadError('image loaded — refresh to update controls');
     }
-    drop.textContent = DROP_DEFAULT;
+    dropStatus.textContent = DROP_DEFAULT;
     toast(`image loaded — ${file.name}`, 'ok');
     ui.renderEffects(state, pickEffect);
     ui.renderParams(state, changeParam);
   } finally {
     fileInput.disabled = false;
+    drop.removeAttribute('aria-disabled');
   }
 }
 
