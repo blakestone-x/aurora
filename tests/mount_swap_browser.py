@@ -17,6 +17,7 @@ from aurora import server
 
 def main():
     changes = []
+    identifies = []
     errors = []
     failure = None
     client = TestClient(server.app)
@@ -42,7 +43,9 @@ def main():
             route.fulfill(status=503, json={"error": "busy"})
         elif path == "/api/presets":
             route.fulfill(json={"presets": []})
-        elif path.startswith(("/api/identify/", "/static/")) or path in ("/", "/api/state"):
+        elif path.startswith(("/api/identify/", "/api/effect/", "/static/")) or path in ("/", "/api/state"):
+            if path.startswith("/api/identify/"):
+                identifies.append(path)
             result = client.request(route.request.method, path)
             route.fulfill(status=result.status_code, body=result.content,
                           content_type=result.headers["content-type"])
@@ -68,6 +71,7 @@ def main():
 
     with TemporaryDirectory() as tmp, sync_playwright() as pw:
         server.LAYOUT_PATH = Path(tmp) / "layout.json"
+        server.SETTINGS_PATH = Path(tmp) / "settings.json"
         browser = pw.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
         page = browser.new_page(reduced_motion="reduce")
         page.on("pageerror", lambda err: errors.append(err))
@@ -156,6 +160,28 @@ def main():
         expect(notice).to_have_class("toast ok")
         expect(flip).to_be_checked()
         assert len(changes) == 8, len(changes)
+
+        # Another controller swaps the fans. Choosing an effect here reads
+        # the new state even without any layout messages on the socket.
+        before_center = page.evaluate("(uid) => window.__aurora.getEntry(uid).center.toArray()", second)
+        identifies_before = len(identifies)
+        response = client.post("/api/layout/unit", json={
+            "uid": second, "slot": slots[first], "swapWith": first,
+        })
+        assert response.is_success, response.text
+        plasma = page.locator('#effects [data-name="plasma"]')
+        plasma.press("Enter")
+        expect(plasma).to_have_attribute("aria-pressed", "true")
+        page.wait_for_function("""([uid, slot]) => window.__aurora.state().layout.units
+            .find(unit => unit.uid === uid).slot === slot""", arg=[second, slots[first]])
+        observed = page.get_by_role("button", name=f"{second} in {slots[first]}, 8 LEDs")
+        expect(observed).to_have_attribute("aria-pressed", "true", timeout=2000)
+        expect(mount).to_have_value(slots[first])
+        expect(page.locator("#readout")).to_contain_text(f"slot {slots[first]}")
+        assert page.evaluate("(uid) => window.__aurora.getEntry(uid).center.toArray()", second) != before_center
+        expect(plasma).to_be_focused()
+        assert len(identifies) == identifies_before, identifies
+        assert len(changes) == 8, changes
         assert not errors, errors
         browser.close()
 

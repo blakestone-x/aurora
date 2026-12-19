@@ -21,6 +21,7 @@ const reducedMotion = () =>
 
 // ---------------------------------------------------------------- state
 let state = null;         // /api/state payload
+let confirmedLayoutKey = null; // excludes optimistic rotation drafts
 let presets = [];         // /api/presets payload
 let selectedUid = null;
 const pendingRotations = new Map(); // uid → { angle, timer }
@@ -34,11 +35,16 @@ let rig = null;
 let bridge = null;
 
 // ---------------------------------------------------------------- REST
-async function loadState(build = true, signal) {
+async function loadState(build = true, signal, localEdit) {
   const r = await fetch('/api/state', { signal });
   if (!r.ok) throw new Error('state unavailable');
   const next = await r.json();
   const effectChanged = state?.engine.effect !== next.engine.effect;
+  const layoutKey = JSON.stringify(next.layout);
+  const layoutChanged = layoutKey !== confirmedLayoutKey;
+  const mountsChanged = state && (next.layout.units.length !== state.layout.units.length
+    || next.layout.units.some((unit, i) => unit.uid !== state.layout.units[i].uid
+      || unit.slot !== state.layout.units[i].slot));
   state = next;
   // A different unit can finish saving while a keyboard nudge is pending.
   for (const unit of state.layout.units) {
@@ -61,12 +67,19 @@ async function loadState(build = true, signal) {
       onHover: (uid) => hoverUnit(uid, 'bridge'),
       onSelect: (uid) => selectUnit(uid),
     });
-  } else if (effectChanged) {
-    // This readback may learn about a different controller's selection before
-    // the stream does. A later frame with the same effect won't rebuild the UI.
-    ui.renderEffects(state, pickEffect);
-    ui.renderParams(state, changeParam);
+  } else {
+    if (effectChanged) {
+      // A later frame with the same effect won't rebuild the UI.
+      ui.renderEffects(state, pickEffect);
+      ui.renderParams(state, changeParam);
+    }
+    // Any readback can discover another controller's layout. Keep the tree,
+    // geometry, and inspector in agreement with the state they describe.
+    if (layoutChanged || localEdit) {
+      refreshUnitLayout(!localEdit || selectedUid === localEdit.uid || localEdit.mountChanged || mountsChanged);
+    }
   }
+  confirmedLayoutKey = layoutKey;
   ui.setBridgeStatus(state.bridge, totalLeds());
   if (state.telemetry) ui.setTelemetry(state.telemetry);
   if (state.master) ui.updateMaster(state.master);
@@ -174,7 +187,7 @@ async function patchUnit(patch, uid = selectedUid) {
   // A lost response does not establish whether the server applied the edit.
   // Re-read the layout instead of trusting the optimistic inspector value.
   try {
-    await loadState(false);
+    await loadState(false, undefined, { uid, mountChanged: patch.slot != null });
   } catch {
     if (r?.ok) toast('layout saved — refresh to update preview', 'info', 'layout');
     else if (r?.status === 409) toast('Fan mounts changed. Refresh the preview and retry.', 'err', 'layout');
@@ -182,6 +195,12 @@ async function patchUnit(patch, uid = selectedUid) {
                          : 'Layout not saved — refresh to update preview', 'err', 'layout');
     return;
   }
+  if (r?.ok) toast('layout saved', 'ok', 'layout');
+  else if (uncertain) toast('could not confirm layout change — showing server layout', 'err', 'layout');
+  else toast(r.status === 409 ? 'Fan mounts changed. Check the layout and retry.' : 'Layout not saved', 'err', 'layout');
+}
+
+function refreshUnitLayout(refreshSelection) {
   buildUnits(vp.scene, state.layout);
   bridge?.setLayout(state.layout);
   ui.buildTree(state.layout, {
@@ -189,13 +208,9 @@ async function patchUnit(patch, uid = selectedUid) {
     onSelect: (uid) => selectUnit(uid),
     selectedUid,
   });
+  // Keep selection without invoking identify (which sends a control request).
   setSelected(selectedUid);
-  // A mount edit can move both fans and change every fan's swap options.
-  // Refresh the inspector for the current selection, not just the sender.
-  if (selectedUid && (uid === selectedUid || patch.slot != null)) renderSelection(selectedUid);
-  if (r?.ok) toast('layout saved', 'ok', 'layout');
-  else if (uncertain) toast('could not confirm layout change — showing server layout', 'err', 'layout');
-  else toast(r.status === 409 ? 'Fan mounts changed. Check the layout and retry.' : 'Layout not saved', 'err', 'layout');
+  if (selectedUid && refreshSelection) renderSelection(selectedUid);
 }
 
 async function identify(uid) {
