@@ -71,7 +71,8 @@ export function setWsRate(rate) {
 }
 
 export function setWsBanner(reconnecting) {
-  $('#ws-banner').hidden = !reconnecting;
+  // Keep one live region mounted in both modes. Empty text leaves no badge.
+  $('#ws-banner').textContent = reconnecting ? 'Preview waiting for frames…' : '';
 }
 
 // ---------------------------------------------------------------- master

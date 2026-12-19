@@ -435,12 +435,19 @@ input[type="range"]:hover::-moz-range-thumb { border-color: var(--accent); backg
 
 /* ---------------------------------------------------------------- ws banner */
 #ws-banner {
-  font-size: 10px;
-  letter-spacing: 0.12em;
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  font-size: 11px;
+  letter-spacing: 0.06em;
   color: var(--warn);
+  background: var(--bg-panel);
+  pointer-events: none;
+}
+#ws-banner:not(:empty) {
   border: 1px solid var(--warn);
-  padding: 2px 8px;
-  white-space: nowrap;
+  padding: 4px 8px;
 }
 
 /* ---------------------------------------------------------------- presets */

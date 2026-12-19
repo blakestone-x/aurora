@@ -28,12 +28,16 @@ def main():
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"))
-        for page_url, socket_url in (
-            ("https://aurora.test:9443/", "wss://aurora.test:9443/ws"),
-            ("http://aurora.test:8321/", "ws://aurora.test:8321/ws"),
+        for page_url, socket_url, width in (
+            ("https://aurora.test:9443/", "wss://aurora.test:9443/ws", 1440),
+            ("http://aurora.test:8321/", "ws://aurora.test:8321/ws", 390),
         ):
             opened, errors = [], []
-            page = browser.new_page(reduced_motion="reduce")
+            touch = width == 390
+            page = browser.new_page(
+                reduced_motion="reduce", viewport={"width": width, "height": 900},
+                has_touch=touch,
+            )
             page.clock.install()
             page.route("**/*", respond)
             page.on("pageerror", lambda err: errors.append(str(err)))
@@ -59,12 +63,43 @@ def main():
             )
             expect(banner).to_be_hidden()
 
+            # Show Mode hides the header but must still warn about a stall.
+            if touch:
+                page.get_by_role("button", name="Enter Show Mode").tap()
+            else:
+                page.keyboard.press("f")
+            expect(page.locator("#statusbar")).to_be_hidden()
+            expect(banner).to_be_hidden()
+
             # Keep the transport open and deliver only metadata, not pixels.
             # A healthy socket is not proof the preview is still moving.
             opened[0].send(json.dumps({"type": "meta", "effect": "plasma"}))
             page.clock.fast_forward(8500)
             expect(banner).to_be_visible(timeout=2000)
             expect(page.locator("#t-ws")).to_have_text("—")
+            sx = page.locator("#scene").bounding_box()
+            bx = banner.bounding_box()
+            assert bx is not None and sx is not None
+            assert sx["x"] <= bx["x"] < bx["x"] + bx["width"] <= sx["x"] + sx["width"]
+            assert sx["y"] <= bx["y"] < bx["y"] + bx["height"] <= sx["y"] + sx["height"]
+            if touch:
+                # The warning must not steal focus or block the exit button.
+                exit_button = page.get_by_role("button", name="Exit Show Mode")
+                expect(exit_button).to_be_focused()
+                exit_button.tap()
+            else:
+                page.keyboard.press("Escape")
+            expect(page.locator("#statusbar")).to_be_visible()
+            expect(banner).to_be_visible()
+            expect(page.get_by_text("Preview waiting for frames…", exact=True)).to_have_count(1)
+            if touch:
+                enter_button = page.get_by_role("button", name="Enter Show Mode")
+                expect(enter_button).to_be_focused()
+                enter_button.tap()
+            else:
+                page.keyboard.press("f")
+            expect(page.locator("#statusbar")).to_be_hidden()
+            expect(banner).to_be_visible()
             expect(page.locator(".tree-row .swatch").first).to_have_css(
                 "background-color", "rgb(255, 0, 0)"
             )
