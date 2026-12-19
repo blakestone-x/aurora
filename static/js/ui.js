@@ -105,6 +105,7 @@ export function renderMaster(master, onChange, isEditing) {
       value: master?.[name] ?? 1,
     });
     input.setAttribute('aria-label', `Master ${spec.label.toLowerCase()}`);
+    input.setAttribute('aria-describedby', 'master-status');
     const sync = () => {
       out.textContent = spec.fmt(input.value);
       input.setAttribute('aria-valuetext', spec.fmt(input.value));

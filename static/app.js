@@ -242,6 +242,14 @@ async function writeParam(name, value, effect) {
 }
 
 // master: throttle slider drags and serialize them with preset changes.
+const masterStatus = $('#master-status');
+const masterRecover = $('#master-recover');
+function clearMasterRecovery() {
+  if (document.activeElement === masterRecover) $('#master input')?.focus({ preventScroll: true });
+  masterRecover.hidden = true;
+  masterStatus.textContent = '';
+}
+
 const master = masterControls(async (body) => {
   const r = await fetch('/api/master', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -251,7 +259,35 @@ const master = masterControls(async (body) => {
   const j = await r.json();
   if (state) state.master = j.master;
   ui.updateMaster(j.master);
-}, () => toast('master update failed', 'err', 'master'));
+}, () => {
+  masterStatus.textContent = 'Master edit not confirmed. Use current settings instead of retrying this edit.';
+  masterRecover.hidden = false;
+  toast('master update failed', 'err', 'master');
+}, clearMasterRecovery);
+
+masterRecover.onclick = async () => {
+  if (masterRecover.getAttribute('aria-disabled') === 'true') return;
+  masterRecover.setAttribute('aria-disabled', 'true');
+  masterStatus.textContent = 'Checking current master settings…';
+  try {
+    const checked = await master.useCurrent(() => withRequestDeadline(async (signal) => {
+      const response = await fetch('/api/state', { signal });
+      if (!response.ok) throw new Error('master settings unavailable');
+      const { master: current } = await response.json();
+      signal.throwIfAborted();
+      if (!Number.isFinite(current?.brightness) || !Number.isFinite(current?.gamma)) {
+        throw new Error('master settings unavailable');
+      }
+      state.master = current;
+      ui.updateMaster(current);
+    }));
+    if (checked) toast('earlier unconfirmed master edit discarded', 'ok', 'master');
+  } catch {
+    masterStatus.textContent = 'Could not read current master settings. The unconfirmed edit is still available to retry.';
+  } finally {
+    masterRecover.removeAttribute('aria-disabled');
+  }
+};
 
 async function patchUnit(patch, uid = selectedUid) {
   if (!uid || state.layout_editable === false) return;

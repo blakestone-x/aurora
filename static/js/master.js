@@ -1,6 +1,6 @@
 // Coalesce slider drags, but keep writes in order even on slow connections.
 // A preset must see the values selected before it, not the next slider drag.
-export function masterControls(write, onError) {
+export function masterControls(write, onError, onRecovered) {
   let fields = null;
   let retry = null;
   let timer = null;
@@ -18,6 +18,23 @@ export function masterControls(write, onError) {
     if (timer === null) timer = setTimeout(() => flush(), 120);
   }
 
+  function clearRetry() {
+    if (!retry) return;
+    retry = null;
+    onRecovered?.();
+  }
+
+  function useCurrent(read) {
+    const request = pending.then(async () => {
+      if (!retry) return;
+      await read();
+      clearRetry(); // discard only the failed batch, not later edits
+      return true;
+    });
+    pending = request.catch(() => {});
+    return request;
+  }
+
   function flush(overrides) {
     if (!fields && !overrides && !retry) return pending;
     clearTimeout(timer);
@@ -30,7 +47,7 @@ export function masterControls(write, onError) {
       if (!Object.keys(packet).length) return;
       try {
         await write(packet);
-        retry = null;
+        clearRetry();
       } catch {
         retry = packet;
         onError();
@@ -48,7 +65,7 @@ export function masterControls(write, onError) {
       if (saving && retry) return null; // never capture stale settings
       const response = await request();
       if (!saving && response.ok) {
-        retry = null; // the applied look supersedes failed edits
+        clearRetry(); // the applied look supersedes failed edits
         await refresh?.(); // stale refreshes must not overwrite a later slider edit
       }
       return response;
@@ -56,5 +73,5 @@ export function masterControls(write, onError) {
     return pending;
   }
 
-  return { change, flush, preset, isEditing };
+  return { change, flush, preset, isEditing, useCurrent };
 }
