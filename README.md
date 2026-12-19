@@ -172,7 +172,14 @@ Server-to-client only; clients send nothing.
 
 ## Layout
 
-`data/layout.json` persists fan slot assignments. Default guess:
+`data/layout.json` persists fan slot assignments. The first launch creates a
+default layout when there is no file. Aurora does not replace an unreadable
+saved layout. Restore a valid backup and restart before using hardware mode.
+If `data/preview/layout.json` is unreadable, the simulator shows its default
+layout without allowing mount, flip, or rotation changes until you repair the
+file and restart.
+
+Default guess:
 3 top (TITAN radiator), 3 floor deck, 3 on the right-end wall column.
 Fix via the UI, not the file, so LED world positions stay consistent.
 

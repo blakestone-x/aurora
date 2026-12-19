@@ -410,18 +410,21 @@ export function renderUnitEditor(state, uid, { onPatch, onIdentify, onRotate, on
     </div>
     <div class="row"><span>flipped</span><input id="u-flip" type="checkbox" ${unit.flipped ? 'checked' : ''} aria-label="Ring direction flipped"></div>
     <button id="identify-btn" class="btn">IDENTIFY <span class="dim">LED 0 red · 1 green</span></button>`;
-  $('#u-slot').disabled = !moves.size;
+  const readOnly = state.layout_editable === false;
+  $('#u-slot').disabled = readOnly || !moves.size;
   $('#u-slot').onchange = (e) => {
     const patch = moves.get(e.target.value);
     if (patch) onPatch(patch);
   };
   const rotation = $('#u-rot');
+  rotation.disabled = readOnly;
   rotation.onchange = () => {
     const angle = rotation.valueAsNumber;
     if (Number.isFinite(angle)) onRotate(uid, angle);
   };
   for (const [id, delta] of [['#u-rot-minus', -5], ['#u-rot-plus', 5]]) {
     const nudge = $(id);
+    nudge.disabled = readOnly;
     nudge.onclick = () => {
       if (document.activeElement === rotation) rotation.blur();
       onNudge(uid, delta);
@@ -430,7 +433,9 @@ export function renderUnitEditor(state, uid, { onPatch, onIdentify, onRotate, on
       if (e.key === 'Enter' && e.repeat) e.preventDefault();
     };
   }
-  $('#u-flip').onchange = (e) => onPatch({ flipped: e.target.checked });
+  const flip = $('#u-flip');
+  flip.disabled = readOnly;
+  flip.onchange = (e) => onPatch({ flipped: e.target.checked });
   const btn = $('#identify-btn');
   btn.dataset.uid = unit.uid;
   btn.onclick = () => onIdentify(unit.uid);

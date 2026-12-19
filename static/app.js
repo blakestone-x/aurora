@@ -80,6 +80,7 @@ async function loadState(build = true, signal, localEdit) {
     }
   }
   confirmedLayoutKey = layoutKey;
+  $('#layout-warning').hidden = state.layout_editable !== false;
   ui.setBridgeStatus(state.bridge, totalLeds());
   if (state.telemetry) ui.setTelemetry(state.telemetry);
   if (state.master) ui.updateMaster(state.master);
@@ -173,7 +174,7 @@ const master = masterControls(async (body) => {
 }, () => toast('master update failed', 'err', 'master'));
 
 async function patchUnit(patch, uid = selectedUid) {
-  if (!uid) return;
+  if (!uid || state.layout_editable === false) return;
   // A scheduled rotation is now in flight; keep other units’ drafts.
   if (patch.rotation_deg != null) {
     clearTimeout(pendingRotations.get(uid)?.timer);
@@ -623,6 +624,7 @@ const palette = createPalette(paletteActions);
 const keys = createKeysOverlay();
 
 function queueUnitRotation(uid, angle) {
+  if (state.layout_editable === false) return;
   const unit = state.layout.units.find((u) => u.uid === uid);
   if (!unit) return;
   // Coalesce typed edits and nudges for this unit into the same save.

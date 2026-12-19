@@ -225,8 +225,11 @@ class Layout:
     @classmethod
     def load(cls, path: Path) -> "Layout":
         data = json.loads(path.read_text())
+        entries = data["units"]
+        if not isinstance(entries, list) or any(not isinstance(unit, dict) for unit in entries):
+            raise ValueError("Layout units must be a list of objects")
         units = [Unit(**{k: v for k, v in u.items() if k != "led_count"})
-                 for u in data["units"]]
+                 for u in entries]
         # Older versions could persist NaN/Infinity. Recover just that
         # offset without discarding the rest of the calibration.
         for unit in units:

@@ -36,21 +36,31 @@ _FAN_BLOCK_STARTS = [0xC0021, 0xC0029, 0xC0019, 0xC0011, 0xC0001,
 FALLBACK_LED_IDS = [0xB0001 + i for i in range(20)] + \
                    [s + i for s in _FAN_BLOCK_STARTS for i in range(8)]
 
-bridge = Bridge()
-
-if LAYOUT_PATH.exists():
+def _load_startup_layout(path: Path) -> tuple[Layout, bool]:
     try:
-        layout = Layout.load(LAYOUT_PATH)
-    except Exception:
-        log.warning("layout.json unreadable - rebuilding defaults")
-        layout = Layout.default_from_led_ids(FALLBACK_LED_IDS)
-        layout.save(LAYOUT_PATH)
-else:
-    layout = Layout.default_from_led_ids(FALLBACK_LED_IDS)
-    layout.save(LAYOUT_PATH)
+        return Layout.load(path), True
+    except FileNotFoundError:
+        # A new install can save defaults; a dangling link is not a new install.
+        if not path.is_symlink():
+            defaults = Layout.default_from_led_ids(FALLBACK_LED_IDS)
+            defaults.save(path)
+            return defaults, True
+    except (OSError, ValueError, TypeError, KeyError, OverflowError):
+        pass
+    if not SIMULATE:
+        raise RuntimeError(
+            "Cannot load layout.json. Restore a valid layout and restart hardware mode. "
+            "For an isolated preview, start with AURORA_SIMULATE=1."
+        )
+    log.warning("layout.json unreadable - preserving it and using a read-only preview layout")
+    return Layout.default_from_led_ids(FALLBACK_LED_IDS), False
 
+
+layout, layout_editable = _load_startup_layout(LAYOUT_PATH)
+bridge = Bridge()
 engine = Engine(bridge, layout)
-engine.layout_save_cb = lambda: layout.save(LAYOUT_PATH)
+if layout_editable:
+    engine.layout_save_cb = lambda: layout.save(LAYOUT_PATH)
 
 
 # -- persistence helpers -------------------------------------------------------
@@ -131,6 +141,7 @@ def state():
         "master": engine.master,
         "effects": catalog(),
         "layout": layout.to_dict(),
+        "layout_editable": layout_editable,
         "telemetry": engine.telemetry(),
     }
 
@@ -168,6 +179,11 @@ async def set_master(body: dict):
 
 @app.post("/api/layout/unit")
 async def patch_unit(patch: dict):
+    if not layout_editable:
+        return JSONResponse({
+            "ok": False,
+            "error": "Saved layout unavailable. Restore layout.json and restart to edit.",
+        }, status_code=503)
     try:
         ok = layout.apply_patch(patch)
     except InvalidRotation as exc:
