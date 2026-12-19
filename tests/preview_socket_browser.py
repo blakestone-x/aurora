@@ -34,6 +34,7 @@ def main():
         ):
             opened, errors = [], []
             page = browser.new_page(reduced_motion="reduce")
+            page.clock.install()
             page.route("**/*", respond)
             page.on("pageerror", lambda err: errors.append(str(err)))
 
@@ -43,15 +44,43 @@ def main():
             assert [sock.url for sock in opened] == [socket_url], [
                 sock.url for sock in opened
             ]
+            banner = page.locator("#ws-banner")
+            expect(banner).to_be_visible()
             # Exercise both actual client decoders after the page is ready.
             opened[0].send(json.dumps({
                 "type": "meta", "effect": "plasma",
                 "params": {"speed": 0.5, "scale": 2.0, "sat": 1.0},
             }))
-            opened[0].send(bytes([255, 0, 0] * 92))
             expect(page.locator("#effects .active")).to_have_attribute("data-name", "plasma")
+            expect(banner).to_be_visible()  # meta alone is not a preview
+            opened[0].send(bytes([255, 0, 0] * 92))
             expect(page.locator(".tree-row .swatch").first).to_have_css(
                 "background-color", "rgb(255, 0, 0)"
+            )
+            expect(banner).to_be_hidden()
+
+            # Keep the transport open and deliver only metadata, not pixels.
+            # A healthy socket is not proof the preview is still moving.
+            opened[0].send(json.dumps({"type": "meta", "effect": "plasma"}))
+            page.clock.fast_forward(8500)
+            expect(banner).to_be_visible(timeout=2000)
+            expect(page.locator("#t-ws")).to_have_text("—")
+            expect(page.locator(".tree-row .swatch").first).to_have_css(
+                "background-color", "rgb(255, 0, 0)"
+            )
+
+            # The next socket open (and its metadata) must not clear the
+            # warning. A real legacy RGB frame can restore the view.
+            page.clock.fast_forward(1800)
+            assert len(opened) == 2
+            opened[1].send(json.dumps({"type": "meta", "effect": "plasma"}))
+            expect(banner).to_be_visible(timeout=1000)
+            opened[1].send(json.dumps({
+                "type": "frame", "colors": [0, 255, 0] * 92,
+            }))
+            expect(banner).to_be_hidden(timeout=2000)
+            expect(page.locator(".tree-row .swatch").first).to_have_css(
+                "background-color", "rgb(0, 255, 0)"
             )
             assert not errors, errors
             page.close()
