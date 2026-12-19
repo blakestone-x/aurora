@@ -94,7 +94,7 @@ All control is REST; the WebSocket is a one-way preview stream.
 | Endpoint | Method | Body | Purpose |
 |---|---|---|---|
 | `/api/state` | GET | — | Full state: `bridge` (incl. `reason`), `engine`, `master`, `effects`, `layout`, `telemetry` |
-| `/api/effect/{name}` | POST | optional `{param: value}` | Switch effect (crossfaded, see below). 404 on unknown name. 409 if an image upload is required |
+| `/api/effect/{name}` | POST | optional `{param: value}` | Switch effect (crossfaded, see below). 404 on unknown name. 409 if an image upload is required. 500 with `applied: true` if the effect changed but settings could not be saved for restart |
 | `/api/params` | POST | `{param: value}` | Live-update current effect parameters. Optional `?effect=helix` rejects a stale edit with HTTP 409 if another effect is active. |
 | `/api/master` | POST | `{brightness?: 0..1, gamma?: 0.5..3}` | Master output stage, applied after effect + overlays; persisted |
 | `/api/layout/unit` | POST | `{uid, slot?, swapWith?, rotation_deg?, flipped?, label?}` | Patch a unit; pass `swapWith` as the expected fan UID to exchange mounts or null to require vacancy (409 on conflict). Omit for a direct move. Persists to `data/layout.json` |

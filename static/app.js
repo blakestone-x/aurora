@@ -137,20 +137,29 @@ async function pickEffect(name) {
     toast('could not confirm effect change — check connection', 'err');
     return;
   }
+  let saveWarning = null;
   if (!r.ok) {
     const result = await r.json().catch(() => null);
-    toast(result?.error ?? 'effect unavailable', 'err');
-    if (r.status === 409) drop.focus();
-    return;
+    if (result?.applied !== true) {
+      toast(result?.error ?? 'effect unavailable', 'err');
+      if (r.status === 409) drop.focus();
+      return;
+    }
+    // The engine accepted this effect, but the restart settings did not save.
+    // Still read the current effect; the user should not have to apply it again.
+    saveWarning = result.error ?? 'Effect changed, but Aurora could not save settings for restart.';
   }
   try {
     await loadState(false);
   } catch {
-    toast('effect accepted — refresh to update controls', 'err');
+    toast(saveWarning ? `${saveWarning} Refresh to update controls.`
+                      : 'effect accepted — refresh to update controls', 'err', 'effect-state');
     return;
   }
   // Off can still be fading. State confirms selection, not an SDK release.
-  if (name === 'off' && state.engine.effect === 'off') {
+  if (saveWarning) {
+    toast(saveWarning, 'err', 'effect-state');
+  } else if (name === 'off' && state.engine.effect === 'off') {
     toast(state.bridge.reason === 'preview_only' ? 'preview off' : 'Off selected', 'ok', 'release');
   }
   ui.renderEffects(state, pickEffect);

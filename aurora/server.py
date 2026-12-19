@@ -157,7 +157,15 @@ def _effect_error(name: str):
 async def set_effect(name: str, params: dict | None = None):
     if not engine.set_effect(name, params):
         return _effect_error(name)
-    _save_settings()
+    try:
+        _save_settings()
+    except OSError as exc:
+        log.warning("Effect applied but settings could not be saved: %s", exc)
+        return JSONResponse({
+            "ok": False,
+            "applied": True,
+            "error": "Effect changed, but Aurora could not save settings for restart.",
+        }, status_code=500)
     return {"ok": True}
 
 
