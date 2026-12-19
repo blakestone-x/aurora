@@ -600,6 +600,7 @@ drop.ondrop = (e) => {
 drop.onclick = () => { if (!fileInput.disabled) fileInput.click(); };
 
 const DROP_DEFAULT = dropStatus.textContent;
+const IMAGE_UPLOAD_TIMEOUT_MS = 30_000;
 let dropErrTimer = 0;
 function uploadError(reason) {
   drop.classList.add('err');
@@ -609,6 +610,21 @@ function uploadError(reason) {
     drop.classList.remove('err');
     dropStatus.textContent = DROP_DEFAULT;
   }, 4000);
+}
+
+async function readAfterUpload() {
+  const priorState = state;
+  const controlsKey = () => JSON.stringify([state.engine.effect, state.engine.params, state.master]);
+  const priorControls = controlsKey();
+  try {
+    // Superseded by a newer full readback or a visible control change.
+    await withRequestDeadline((signal) => loadState(false, signal, {
+      priorState, applyIf: () => controlsKey() === priorControls,
+    }));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function sendImage(file) {
@@ -627,27 +643,36 @@ async function sendImage(file) {
   try {
     const fd = new FormData();
     fd.append('file', file);
-    const res = await fetch('/api/image', { method: 'POST', body: fd }).catch(() => null);
-    if (!res) return uploadError('could not confirm upload — check connection and retry');
-    if (!res.ok) {
-      if (res.status === 400) {
-        const failure = await res.json().catch(() => null);
+    const receipt = await withRequestDeadline(async (signal) => {
+      const response = await fetch('/api/image', { method: 'POST', body: fd, signal });
+      const error = response.status === 400 ? await response.json().catch(() => null) : null;
+      signal.throwIfAborted();
+      return { ok: response.ok, status: response.status, error };
+    }, undefined, IMAGE_UPLOAD_TIMEOUT_MS).catch(() => null);
+    if (!receipt || receipt.status >= 500) {
+      // The server may have accepted the bytes before the response was lost.
+      // Read what it reports now, never retry the upload automatically.
+      dropStatus.textContent = 'upload not confirmed — checking current effect…';
+      const checked = await readAfterUpload();
+      return uploadError(checked ? 'could not confirm upload — check the current effect before retrying'
+                                 : 'could not confirm upload — refresh to verify the current effect');
+    }
+    if (!receipt.ok) {
+      if (receipt.status === 400) {
+        const failure = receipt.error;
         if (failure?.error === 'frame_limit' && Number.isSafeInteger(failure.limit) && failure.limit > 0) {
           return uploadError(`animation has too many frames (max ${failure.limit}) — shorten it and retry`);
         }
         return uploadError('could not decode that file — PNG, JPG or GIF');
       }
-      return uploadError(`upload failed (HTTP ${res.status})`);
+      return uploadError(`upload failed (HTTP ${receipt.status})`);
     }
-    try {
-      await loadState(false);
-    } catch {
+    dropStatus.textContent = 'image loaded — updating controls…';
+    if (!await readAfterUpload()) {
       return uploadError('image loaded — refresh to update controls');
     }
     dropStatus.textContent = DROP_DEFAULT;
     toast(`image loaded — ${file.name}`, 'ok');
-    ui.renderEffects(state, pickEffect);
-    ui.renderParams(state, changeParam);
   } finally {
     fileInput.disabled = false;
     drop.removeAttribute('aria-disabled');
@@ -881,8 +906,8 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-async function withRequestDeadline(load, controller = new AbortController()) {
-  const timer = setTimeout(() => controller.abort(), 5000);
+async function withRequestDeadline(load, controller = new AbortController(), timeoutMs = 5000) {
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await load(controller.signal);
   } finally {
