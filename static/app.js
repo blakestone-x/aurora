@@ -35,11 +35,12 @@ let rig = null;
 let bridge = null;
 
 // ---------------------------------------------------------------- REST
-async function loadState(build = true, signal, { localEdit, priorState } = {}) {
+async function loadState(build = true, signal, { localEdit, priorState, applyIf } = {}) {
   const r = await fetch('/api/state', { signal });
   if (!r.ok) throw new Error('state unavailable');
   const next = await r.json();
   signal?.throwIfAborted();
+  if (applyIf && !applyIf()) return;
   // A full readback from a later action supersedes this recovery snapshot.
   if (priorState && state !== priorState) return;
   const effectChanged = state?.engine.effect !== next.engine.effect;
@@ -99,7 +100,7 @@ async function loadPresets() {
   const generation = ++presetReadGeneration;
   presetStatus.textContent = 'Loading presets…';
   presetRetry.setAttribute('aria-disabled', 'true');
-  const result = await withReadbackDeadline(async (signal) => {
+  const result = await withRequestDeadline(async (signal) => {
     const response = await fetch('/api/presets', { signal });
     return { ok: response.ok, body: await response.json() };
   }).catch(() => null);
@@ -131,31 +132,72 @@ function totalLeds() {
   return state?.layout.units.reduce((a, u) => a + u.led_ids.length, 0) ?? 0;
 }
 
-async function pickEffect(name) {
-  const r = await fetch(`/api/effect/${name}`, { method: 'POST' }).catch(() => null);
-  if (!r) {
-    toast('could not confirm effect change — check connection', 'err');
-    return;
+let latestEffectPick = null;
+let effectPickRunning = false;
+
+function pickEffect(name) {
+  if (latestEffectPick?.name === name) return;
+  const label = state.effects.find((effect) => effect.name === name)?.label ?? name;
+  latestEffectPick = { name, label };
+  if (effectPickRunning) {
+    $('#effect-status').textContent = `Next effect: ${label}. Waiting for the earlier request…`;
+  } else {
+    void runEffectPicks();
   }
+}
+
+async function runEffectPicks() {
+  effectPickRunning = true;
+  try {
+    while (latestEffectPick) {
+      const pick = latestEffectPick;
+      $('#effect-status').textContent = `Selecting ${pick.label}…`;
+      const receipt = await withRequestDeadline(async (signal) => {
+        const response = await fetch(`/api/effect/${pick.name}`, { method: 'POST', signal });
+        const body = response.ok ? null : await response.json().catch(() => null);
+        signal.throwIfAborted();
+        return { ok: response.ok, status: response.status, body };
+      }).catch(() => null);
+      if (!receipt) {
+        // A lost response does not tell us whether the first write ran.
+        // Do not send a queued pick behind an unresolved earlier change.
+        const queued = latestEffectPick !== pick ? '. Queued effect not sent.' : '';
+        toast(`could not confirm effect change — check connection${queued}`, 'err');
+        return;
+      }
+      if (latestEffectPick !== pick) continue; // skip the superseded receipt
+      const current = () => latestEffectPick === pick;
+      await confirmEffectPick(pick.name, receipt, current);
+      if (current()) latestEffectPick = null;
+    }
+  } finally {
+    latestEffectPick = null;
+    effectPickRunning = false;
+    $('#effect-status').textContent = '';
+  }
+}
+
+async function confirmEffectPick(name, { ok, status, body }, current) {
   let saveWarning = null;
-  if (!r.ok) {
-    const result = await r.json().catch(() => null);
-    if (result?.applied !== true) {
-      toast(result?.error ?? 'effect unavailable', 'err');
-      if (r.status === 409) drop.focus();
+  if (!ok) {
+    if (body?.applied !== true) {
+      toast(body?.error ?? 'effect unavailable', 'err');
+      if (status === 409) drop.focus();
       return;
     }
     // The engine accepted this effect, but the restart settings did not save.
     // Still read the current effect; the user should not have to apply it again.
-    saveWarning = result.error ?? 'Effect changed, but Aurora could not save settings for restart.';
+    saveWarning = body.error ?? 'Effect changed, but Aurora could not save settings for restart.';
   }
   try {
-    await loadState(false);
+    await withRequestDeadline((signal) => loadState(false, signal, { applyIf: current }));
   } catch {
+    if (!current()) return;
     toast(saveWarning ? `${saveWarning} Refresh to update controls.`
                       : 'effect accepted — refresh to update controls', 'err', 'effect-state');
     return;
   }
+  if (!current()) return;
   // Off can still be fading. State confirms selection, not an SDK release.
   if (saveWarning) {
     toast(saveWarning, 'err', 'effect-state');
@@ -720,6 +762,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (e.key.length === 1 && e.key >= '1' && e.key <= '8') {
+    if (e.repeat) return;
     const fx = state?.effects[Number(e.key) - 1];
     if (fx) pickEffect(fx.name);
     return;
@@ -740,7 +783,7 @@ async function refreshResumedPreview() {
   previewReadback = controller;
   ui.setWsBanner(false, 'Refreshing preview state…');
   try {
-    await withReadbackDeadline((signal) => loadState(false, signal, { priorState }), controller);
+    await withRequestDeadline((signal) => loadState(false, signal, { priorState }), controller);
     if (previewReadback === controller) ui.setWsBanner(false);
   } catch {
     if (previewReadback === controller) {
@@ -802,7 +845,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-async function withReadbackDeadline(load, controller = new AbortController()) {
+async function withRequestDeadline(load, controller = new AbortController()) {
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
     return await load(controller.signal);
@@ -817,7 +860,7 @@ async function loadInitialState() {
   let retried = false;
   while (true) {
     try {
-      await withReadbackDeadline((signal) => loadState(true, signal));
+      await withRequestDeadline((signal) => loadState(true, signal));
       return retried;
     } catch {
       status.textContent = 'Could not load Aurora. Check the connection and retry.';

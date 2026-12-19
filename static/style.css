@@ -450,6 +450,8 @@ input[type="range"]:hover::-moz-range-thumb { border-color: var(--accent); backg
   padding: 4px 8px;
 }
 
+#effect-status:not(:empty) { margin-top: 6px; }
+
 /* ---------------------------------------------------------------- presets */
 #preset-save { display: flex; gap: 6px; margin-bottom: 8px; }
 #preset-name {
