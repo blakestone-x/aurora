@@ -70,9 +70,9 @@ export function setWsRate(rate) {
   $('#t-ws').textContent = rate == null ? '—' : `${rate}/s`;
 }
 
-export function setWsBanner(reconnecting) {
+export function setWsBanner(reconnecting, message = '') {
   // Keep one live region mounted in both modes. Empty text leaves no badge.
-  $('#ws-banner').textContent = reconnecting ? 'Preview waiting for frames…' : '';
+  $('#ws-banner').textContent = reconnecting ? 'Preview waiting for frames…' : message;
 }
 
 // ---------------------------------------------------------------- master
@@ -377,6 +377,14 @@ export function renderUnitEditor(state, uid, { onPatch, onIdentify, onRotate, on
   const active = document.activeElement;
   const focusId = active && box.contains(active) && box.querySelector('#identify-btn')?.dataset.uid === uid
     ? active.id : null;
+  const rotationDraft = focusId === 'u-rot' && active.dataset.drafting === 'true'
+    ? active.value : null;
+  // Removing the focused input can dispatch a native change. Recovery
+  // transfers the draft instead of implicitly committing it on that blur.
+  if (rotationDraft !== null) {
+    active.onchange = null;
+    active.onblur = null;
+  }
   const moves = new Map();
   const slotOptions = Object.keys(state.layout.slots).map((slot) => {
     if (slot === unit.slot) return `<option selected>${slot}</option>`;
@@ -418,10 +426,23 @@ export function renderUnitEditor(state, uid, { onPatch, onIdentify, onRotate, on
   };
   const rotation = $('#u-rot');
   rotation.disabled = readOnly;
-  rotation.onchange = () => {
+  if (rotationDraft !== null && !readOnly) {
+    rotation.value = rotationDraft;
+    rotation.dataset.drafting = 'true';
+  }
+  rotation.oninput = () => { rotation.dataset.drafting = 'true'; };
+  function commitRotation() {
+    delete rotation.dataset.drafting;
     const angle = rotation.valueAsNumber;
     if (Number.isFinite(angle)) onRotate(uid, angle);
-  };
+  }
+  rotation.onchange = commitRotation;
+  if (rotationDraft !== null) {
+    // Native change does not fire for a programmatically restored value.
+    rotation.onblur = () => {
+      if (rotation.dataset.drafting === 'true') commitRotation();
+    };
+  }
   for (const [id, delta] of [['#u-rot-minus', -5], ['#u-rot-plus', 5]]) {
     const nudge = $(id);
     nudge.disabled = readOnly;

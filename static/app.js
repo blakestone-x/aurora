@@ -35,10 +35,13 @@ let rig = null;
 let bridge = null;
 
 // ---------------------------------------------------------------- REST
-async function loadState(build = true, signal, localEdit) {
+async function loadState(build = true, signal, { localEdit, priorState } = {}) {
   const r = await fetch('/api/state', { signal });
   if (!r.ok) throw new Error('state unavailable');
   const next = await r.json();
+  signal?.throwIfAborted();
+  // A full readback from a later action supersedes this recovery snapshot.
+  if (priorState && state !== priorState) return;
   const effectChanged = state?.engine.effect !== next.engine.effect;
   const layoutKey = JSON.stringify(next.layout);
   const layoutChanged = layoutKey !== confirmedLayoutKey;
@@ -72,6 +75,8 @@ async function loadState(build = true, signal, localEdit) {
       // A later frame with the same effect won't rebuild the UI.
       ui.renderEffects(state, pickEffect);
       ui.renderParams(state, changeParam);
+    } else if (priorState) {
+      ui.updateParams(state.engine.params);
     }
     // Any readback can discover another controller's layout. Keep the tree,
     // geometry, and inspector in agreement with the state they describe.
@@ -188,7 +193,7 @@ async function patchUnit(patch, uid = selectedUid) {
   // A lost response does not establish whether the server applied the edit.
   // Re-read the layout instead of trusting the optimistic inspector value.
   try {
-    await loadState(false, undefined, { uid, mountChanged: patch.slot != null });
+    await loadState(false, undefined, { localEdit: { uid, mountChanged: patch.slot != null } });
   } catch {
     if (r?.ok) toast('layout saved — refresh to update preview', 'info', 'layout');
     else if (r?.status === 409) toast('Fan mounts changed. Refresh the preview and retry.', 'err', 'layout');
@@ -693,6 +698,26 @@ addEventListener('keydown', (e) => {
 });
 
 // ---------------------------------------------------------------- WS stream
+let sawPreview = false;
+let previewReadback = null;
+
+async function refreshResumedPreview() {
+  const controller = new AbortController();
+  const priorState = state;
+  previewReadback = controller;
+  ui.setWsBanner(false, 'Refreshing preview state…');
+  try {
+    await withReadbackDeadline((signal) => loadState(false, signal, { priorState }), controller);
+    if (previewReadback === controller) ui.setWsBanner(false);
+  } catch {
+    if (previewReadback === controller) {
+      ui.setWsBanner(false, 'Preview resumed; state refresh failed. Reload to verify the layout.');
+    }
+  } finally {
+    if (previewReadback === controller) previewReadback = null;
+  }
+}
+
 connectWS({
   onFrame: (colors) => { applyFrame(colors); bridge?.frame(colors); },
   onOverlay: ui.setOverlay,
@@ -714,10 +739,16 @@ connectWS({
     }
   },
   onStatus: (s) => {
-    ui.setWsBanner(s === 'reconnecting');
     if (s === 'reconnecting') {
+      previewReadback?.abort();
+      previewReadback = null;
+      ui.setWsBanner(true);
       ui.setWsRate(null);
       ui.setOverlay(null, null);
+    } else {
+      if (sawPreview && state) void refreshResumedPreview();
+      else ui.setWsBanner(false);
+      sawPreview = true;
     }
   },
   onRate: (rate) => ui.setWsRate(rate),
@@ -738,8 +769,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-async function withStartupDeadline(load) {
-  const controller = new AbortController();
+async function withReadbackDeadline(load, controller = new AbortController()) {
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
     return await load(controller.signal);
@@ -754,7 +784,7 @@ async function loadInitialState() {
   let retried = false;
   while (true) {
     try {
-      await withStartupDeadline((signal) => loadState(true, signal));
+      await withReadbackDeadline((signal) => loadState(true, signal));
       return retried;
     } catch {
       status.textContent = 'Could not load Aurora. Check the connection and retry.';
@@ -770,7 +800,7 @@ async function loadInitialState() {
 }
 
 const recovered = await loadInitialState();
-await withStartupDeadline(loadPresets);
+await withReadbackDeadline(loadPresets);
 resize();
 rig.frameInitial();
 $('#shell').inert = false;
