@@ -84,7 +84,11 @@
                aria-label="Preset name" autocomplete="off" spellcheck="false">
         <button id="preset-save-btn" class="btn" type="button">SAVE</button>
       </div>
-      <div id="preset-list"></div>
+      <div id="preset-list">
+        <p id="preset-status" role="status"></p>
+        <button id="preset-retry" class="btn" type="button" hidden>Retry preset list</button>
+        <div id="preset-rows"></div>
+      </div>
     </section>
     <section>
       <h2 class="panel-h">IMAGE / GIF</h2>

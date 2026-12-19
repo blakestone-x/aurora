@@ -145,7 +145,7 @@ export function updateMaster(master) {
 
 // ---------------------------------------------------------------- presets
 export function renderPresets(presets, { onApply, onDelete }) {
-  const box = $('#preset-list');
+  const box = $('#preset-rows');
   box.innerHTML = '';
   if (!presets.length) {
     box.innerHTML = '<p class="dim empty">no presets — the current look can be saved</p>';

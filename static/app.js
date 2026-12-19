@@ -91,17 +91,41 @@ async function loadState(build = true, signal, { localEdit, priorState } = {}) {
   if (state.master) ui.updateMaster(state.master);
 }
 
-async function loadPresets(signal) {
-  const r = await fetch('/api/presets', { signal }).catch(() => null);
-  const result = await r?.json().catch(() => null);
-  if (!r?.ok || !Array.isArray(result?.presets)) {
+let presetReadGeneration = 0;
+const presetRetry = $('#preset-retry');
+const presetStatus = $('#preset-status');
+
+async function loadPresets() {
+  const generation = ++presetReadGeneration;
+  presetStatus.textContent = 'Loading presets…';
+  presetRetry.setAttribute('aria-disabled', 'true');
+  const result = await withReadbackDeadline(async (signal) => {
+    const response = await fetch('/api/presets', { signal });
+    return { ok: response.ok, body: await response.json() };
+  }).catch(() => null);
+  // A save or delete can request a newer list while a read is pending.
+  if (generation !== presetReadGeneration) return;
+  presetRetry.removeAttribute('aria-disabled');
+  if (!result?.ok || !Array.isArray(result.body?.presets)) {
     presets = [];
-    $('#preset-list').textContent = result?.error ?? 'Preset list unavailable. Reload to retry.';
+    $('#preset-rows').replaceChildren();
+    presetStatus.textContent = typeof result?.body?.error === 'string'
+      ? result.body.error : 'Preset list unavailable. Retry to load saved looks.';
+    presetRetry.hidden = false;
     return;
   }
-  presets = result.presets;
+  presets = result.body.presets;
   ui.renderPresets(presets, { onApply: applyPreset, onDelete: deletePreset });
+  presetStatus.textContent = '';
+  if (document.activeElement === presetRetry) {
+    ($('#preset-rows .preset-apply') ?? $('#preset-name')).focus({ preventScroll: true });
+  }
+  presetRetry.hidden = true;
 }
+
+presetRetry.onclick = () => {
+  if (presetRetry.getAttribute('aria-disabled') !== 'true') void loadPresets();
+};
 
 function totalLeds() {
   return state?.layout.units.reduce((a, u) => a + u.led_ids.length, 0) ?? 0;
@@ -800,7 +824,7 @@ async function loadInitialState() {
 }
 
 const recovered = await loadInitialState();
-await withReadbackDeadline(loadPresets);
+await loadPresets();
 resize();
 rig.frameInitial();
 $('#shell').inert = false;

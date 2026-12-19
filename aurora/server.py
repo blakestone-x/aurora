@@ -233,7 +233,7 @@ async def preset_read_error(request, exc):
     log.warning("Unable to load %s; leaving presets untouched", PRESETS_PATH)
     return JSONResponse({
         "ok": False,
-        "error": "Can't read presets.json. Check file access or restore a backup, then reload.",
+        "error": "Can't read presets.json. Check file access or restore a backup, then retry the preset list.",
     }, status_code=503)
 
 
