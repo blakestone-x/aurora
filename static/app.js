@@ -263,23 +263,36 @@ async function savePreset() {
 }
 
 async function applyPreset(name) {
-  const r = await master.preset(
-    () => fetch(`/api/presets/${encodeURIComponent(name)}/apply`, { method: 'POST' }),
-    { refresh: () => loadState(false) },
-  );
+  // Applying a look replaces earlier local slider values. Later edits
+  // must wait until both the POST and the matching UI readback finish.
+  const beforeApply = paramQueue;
+  let accepted = false;
+  const applying = master.preset(async () => {
+    await beforeApply;
+    const response = await fetch(`/api/presets/${encodeURIComponent(name)}/apply`, { method: 'POST' });
+    accepted = response.ok;
+    return response;
+  }, { refresh: async () => {
+    await loadState(false);
+    // A fresh server value supersedes an unconfirmed earlier edit for
+    // the displayed effect. Preserve the DOM and any later slider draft.
+    unconfirmedParams.delete(state.engine.effect);
+    ui.updateParams(state.engine.params);
+  } });
+  paramQueue = Promise.allSettled([beforeApply, applying]).then(() => {});
+  const r = await applying;
   if (!r) {
-    toast('could not confirm preset — check connection', 'err');
+    toast(accepted ? 'preset accepted — refresh to update controls'
+                   : 'could not confirm preset — check connection', 'err', 'preset-apply');
     return;
   }
   if (!r.ok) {
     const result = await r.json().catch(() => null);
-    toast(`${name}: ${result?.error ?? 'preset unavailable'}`, 'err');
+    toast(`${name}: ${result?.error ?? 'preset unavailable'}`, 'err', 'preset-apply');
     if (r.status === 409) drop.focus();
     return;
   }
-  toast(`preset applied — ${name}`, 'ok');
-  ui.renderEffects(state, pickEffect);
-  ui.renderParams(state, changeParam);
+  toast(`preset applied — ${name}`, 'ok', 'preset-apply');
 }
 
 async function deletePreset(name) {
