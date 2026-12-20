@@ -1,4 +1,6 @@
 """Hub reconnects: exercise real reconciliation without an SDK or device."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -90,3 +92,62 @@ def test_stale_or_ambiguous_mount_rejects_whole_patch():
             layout.apply_patch({"uid": "fan-0", "slot": slot, "swapWith": target,
                                 "rotation_deg": 90})
         assert layout.to_dict() == before
+
+def test_rebind_defers_to_manual_persister_then_saves_the_committed_calibration(tmp_path):
+    layout = Layout.default_from_led_ids(A + B + PUMP)
+    bridge = SimpleNamespace(led_ids=A + B + C + PUMP)
+    engine = Engine(bridge, layout)
+    path = tmp_path / "layout.json"
+    staged, release = Event(), Event()
+    saves = []
+
+    def pause_save(candidate):
+        staged.set()
+        assert release.wait(5)
+        candidate.save(path)
+
+    def rebind_save():
+        layout.save(path)
+        saves.append(layout.to_dict())
+
+    engine.layout_save_cb = rebind_save
+    with ThreadPoolExecutor(2) as tasks:
+        install = tasks.submit(engine.commit_layout_patch,
+                               {"uid": "fan-0", "rotation_deg": 35}, pause_save)
+        try:
+            assert staged.wait(3)
+            tasks.submit(engine._reconcile_with_hardware).result(timeout=1)
+            assert not saves
+            assert len(engine.layout_snapshot()["units"]) == 3
+        finally:
+            release.set()
+        assert install.result(timeout=3)
+
+    engine._reconcile_with_hardware()
+    assert len(saves) == 1
+    installed = Layout.load(path)
+    assert len(installed.units) == 4
+    assert installed.units[0].rotation_deg == 35
+    assert installed.to_dict() == engine.layout_snapshot()
+
+def test_failed_manual_layout_commit_publishes_neither_mount(tmp_path):
+    live = Layout.default_from_led_ids(A + B + PUMP)
+    engine = Engine(SimpleNamespace(led_ids=[]), live)
+    path = tmp_path / "layout.json"
+    live.save(path)
+    disk = path.read_bytes()
+    previous = engine.layout_snapshot()
+    positions = engine._positions.copy()
+
+    def fail(staged):
+        assert staged.units[0].slot == "top-2" and staged.units[1].slot == "top-1"
+        assert staged.units[0].rotation_deg == 35
+        raise OSError("synthetic save failure")
+
+    with pytest.raises(OSError):
+        engine.commit_layout_patch(
+            {"uid": "fan-0", "slot": "top-2", "swapWith": "fan-1", "rotation_deg": 35}, fail)
+    assert engine.layout_snapshot() == previous
+    assert (engine._positions == positions).all()
+    assert engine._led_ids == live.all_led_ids()
+    assert path.read_bytes() == disk

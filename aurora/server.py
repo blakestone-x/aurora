@@ -140,7 +140,7 @@ def state():
         "engine": engine.current(),
         "master": engine.master,
         "effects": catalog(),
-        "layout": layout.to_dict(),
+        "layout": engine.layout_snapshot(),
         "layout_editable": layout_editable,
         "telemetry": engine.telemetry(),
     }
@@ -186,21 +186,22 @@ async def set_master(body: dict):
 
 
 @app.post("/api/layout/unit")
-async def patch_unit(patch: dict):
+def patch_unit(patch: dict):
     if not layout_editable:
         return JSONResponse({
             "ok": False,
             "error": "Saved layout unavailable. Restore layout.json and restart to edit.",
         }, status_code=503)
     try:
-        ok = layout.apply_patch(patch)
+        ok = engine.commit_layout_patch(patch, lambda candidate: candidate.save(LAYOUT_PATH))
     except InvalidRotation as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
     except SlotConflict as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=409)
-    if ok:
-        layout.save(LAYOUT_PATH)
-        engine.refresh_layout()
+    except OSError:
+        log.warning("operator layout save failed; the previous layout remains active")
+        return JSONResponse({"ok": False, "error": "Layout could not be saved; previous layout remains active."},
+                            status_code=503)
     return JSONResponse({"ok": ok}, status_code=200 if ok else 404)
 
 

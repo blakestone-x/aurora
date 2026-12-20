@@ -9,6 +9,8 @@ import sys
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
+from copy import deepcopy
 
 import numpy as np
 
@@ -64,6 +66,9 @@ class Engine:
         self._sweep_start: float | None = None
         self._sweep_per = 3.0
         self._lock = threading.Lock()
+        # Manual saves and hardware rebinds serialize their layout writes.
+        # The frame/state lock is not held during a manual disk write.
+        self._layout_write_lock = threading.Lock()
         self._stop = threading.Event()
         self._subscribers: list = []
         self._loop = None
@@ -224,6 +229,26 @@ class Engine:
             self._positions = np.array(self.layout.all_led_positions())
             self._led_ids = self.layout.all_led_ids()
 
+    def layout_snapshot(self) -> dict:
+        with self._lock:
+            return self.layout.to_dict()
+
+    def commit_layout_patch(self, patch: dict, save: Callable[[Layout], None]) -> bool:
+        """Stage an operator change; publish only after its saved file is replaced."""
+        with self._layout_write_lock:
+            candidate = deepcopy(self.layout)
+            if not candidate.apply_patch(patch):
+                return False
+            # Build the complete renderer mapping before any durable change.
+            positions = np.array(candidate.all_led_positions())
+            led_ids = candidate.all_led_ids()
+            save(candidate)
+            with self._lock:
+                self.layout.units = candidate.units
+                self._positions = positions
+                self._led_ids = led_ids
+        return True
+
     # -- telemetry ------------------------------------------------------------
     def telemetry(self) -> dict:
         with self._lock:   # render thread appends under the same lock
@@ -326,22 +351,29 @@ class Engine:
         hw_ids = self.bridge.led_ids
         if not hw_ids or hw_ids == self._last_hw_ids:
             return
-        self._last_hw_ids = hw_ids
-        with self._lock:
-            target = self._unit_leds(self._identify_uid)
-            changed = self.layout.rebind_led_ids(hw_ids)
-            # Fan numbers can disappear or be reused when the chain changes.
-            if changed and target != self._unit_leds(self._identify_uid):
-                self._identify_uid = None
-            self._positions = np.array(self.layout.all_led_positions())
-            self._led_ids = self.layout.all_led_ids()
-        if changed:
-            log.info("layout rebound to hardware ids (%d LEDs)", len(hw_ids))
-            if self.layout_save_cb:
-                try:
-                    self.layout_save_cb()
-                except Exception as e:
-                    log.warning("layout save failed: %s", e)
+        # A slow manual save must not stop frames at a reconnect. Leave the
+        # hardware snapshot unconsumed so the next reconciliation can retry.
+        if not self._layout_write_lock.acquire(blocking=False):
+            return
+        try:
+            self._last_hw_ids = hw_ids
+            with self._lock:
+                target = self._unit_leds(self._identify_uid)
+                changed = self.layout.rebind_led_ids(hw_ids)
+                # Fan numbers can disappear or be reused when the chain changes.
+                if changed and target != self._unit_leds(self._identify_uid):
+                    self._identify_uid = None
+                self._positions = np.array(self.layout.all_led_positions())
+                self._led_ids = self.layout.all_led_ids()
+            if changed:
+                log.info("layout rebound to hardware ids (%d LEDs)", len(hw_ids))
+                if self.layout_save_cb:
+                    try:
+                        self.layout_save_cb()
+                    except Exception as e:
+                        log.warning("layout save failed: %s", e)
+        finally:
+            self._layout_write_lock.release()
 
     def _run(self):
         period = 1.0 / FPS

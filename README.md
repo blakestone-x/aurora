@@ -68,6 +68,8 @@ stop the server, run `Remove-Item Env:AURORA_SIMULATE` and restart.
   twin matches reality. Tap **−5°** or **+5°** to nudge ring rotation, or use
   the existing arrow shortcuts. Pick a mount marked **⇄** to exchange slots
   with the indicated fan. Rotation and flip stay with each fan.
+  A failed layout save leaves the previous placement and preview in use.
+  Retry after fixing storage.
 - **Effects** rail: pick an effect, drag its parameters live.
   Comet’s **Trail** controls the brightness of the fading path behind
   the head. Set it to zero for just the moving point.
