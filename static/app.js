@@ -11,7 +11,7 @@ import { connectWS } from './js/ws.js';
 import { createBridge } from './js/bridge.js';
 import { createPalette, createKeysOverlay } from './js/palette.js';
 import { masterControls } from './js/master.js';
-import { saveLook } from './js/presets.js';
+import { saveLook, validPresetList } from './js/presets.js';
 import { toast } from './js/toast.js';
 import * as ui from './js/ui.js';
 
@@ -107,10 +107,10 @@ async function loadPresets() {
   // A save or delete can request a newer list while a read is pending.
   if (generation !== presetReadGeneration) return;
   presetRetry.removeAttribute('aria-disabled');
-  if (!result?.ok || !Array.isArray(result.body?.presets)) {
+  if (!result?.ok || !validPresetList(result.body?.presets)) {
     presets = [];
     $('#preset-rows').replaceChildren();
-    presetStatus.textContent = typeof result?.body?.error === 'string'
+    presetStatus.textContent = !result?.ok && typeof result?.body?.error === 'string'
       ? result.body.error : 'Preset list unavailable. Retry to load saved looks.';
     presetRetry.hidden = false;
     return;

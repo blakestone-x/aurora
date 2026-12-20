@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { saveLook } from '../static/js/presets.js';
+import { saveLook, validPresetList } from '../static/js/presets.js';
 import { masterControls } from '../static/js/master.js';
 
 for (const [status, approve] of [[200, false], [500, false], [409, false], [409, true]]) {
@@ -29,3 +29,13 @@ for (const [status, approve] of [[200, false], [500, false], [409, false], [409,
     else assert.equal(result.status, approve ? 200 : status);
   });
 }
+
+test('preset list accepts an empty library and rejects an incomplete receipt as a whole', () => {
+  const row = { name: 'Night', effect: 'wavefront' };
+  assert.equal(validPresetList([]), true);
+  assert.equal(validPresetList([row, { name: 'Dawn', effect: 'image' }]), true);
+  for (const invalid of [undefined, {}, [row, null], [row, row], [row, []],
+                        [{ name: ' ', effect: 'image' }], [{ name: 'Dawn', effect: null }]]) {
+    assert.equal(validPresetList(invalid), false);
+  }
+});

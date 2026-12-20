@@ -130,7 +130,9 @@ without changing any preset, rather than silently removing characters.
 If Aurora cannot read the preset file (for example, truncated JSON), preset
 requests return HTTP 503 instead of replacing your library on the next save.
 Back up the damaged file, check permissions or restore a known-good copy,
-then select **Retry preset list** without reloading the console. Preview mode
+then select **Retry preset list** without reloading the console. A malformed
+list response also offers Retry and does not disable the rest of the console
+or expose a partially loaded preset list. Preview mode
 uses `data/preview/presets.json`.
 
 **Image presets** save settings, not the uploaded file. They use the latest
