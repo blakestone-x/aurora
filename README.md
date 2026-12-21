@@ -69,7 +69,11 @@ stop the server, run `Remove-Item Env:AURORA_SIMULATE` and restart.
   the existing arrow shortcuts. Pick a mount marked **⇄** to exchange slots
   with the indicated fan. Rotation and flip stay with each fan.
   A failed layout save leaves the previous placement and preview in use.
-  Retry after fixing storage.
+  Retry after fixing storage. Delayed readbacks cannot replace a newer
+  layout from the same Aurora process. If the console detects a server
+  restart, it keeps the last confirmed layout read-only until you reload.
+  Queued rotation edits are not resent after detection; requests already
+  sent are not cancelled or undone by this readback boundary.
 - **Effects** rail: pick an effect, drag its parameters live.
   Comet’s **Trail** controls the brightness of the fading path behind
   the head. Set it to zero for just the moving point.

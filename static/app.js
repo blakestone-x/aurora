@@ -11,6 +11,7 @@ import { connectWS } from './js/ws.js';
 import { createBridge } from './js/bridge.js';
 import { createPalette, createKeysOverlay } from './js/palette.js';
 import { masterControls } from './js/master.js';
+import { layoutReadbacks } from './js/layout-readback.js';
 import { saveLook, validPresetList } from './js/presets.js';
 import { toast } from './js/toast.js';
 import * as ui from './js/ui.js';
@@ -22,6 +23,8 @@ const reducedMotion = () =>
 // ---------------------------------------------------------------- state
 let state = null;         // /api/state payload
 let confirmedLayoutKey = null; // excludes optimistic rotation drafts
+const layoutReads = layoutReadbacks();
+const layoutWarning = $('#layout-warning');
 let presets = [];         // /api/presets payload
 let selectedUid = null;
 const pendingRotations = new Map(); // uid → { angle, timer }
@@ -38,13 +41,34 @@ let bridge = null;
 async function loadState(build = true, signal, { localEdit, priorState, applyIf } = {}) {
   const r = await fetch('/api/state', { signal });
   if (!r.ok) throw new Error('state unavailable');
-  const next = await r.json();
+  let next = await r.json();
   signal?.throwIfAborted();
   if (applyIf && !applyIf()) return;
-  // A full readback from a later action supersedes this recovery snapshot.
-  if (priorState && state !== priorState) return;
+  // Recovery must not rewind controls superseded by another action. Its
+  // layout is independently ordered by the engine receipt, not response order.
+  const layoutDisposition = layoutReads.observe(next.layout_receipt);
+  const acceptsLayout = layoutDisposition === 'accept';
+  const preserveControls = (priorState && state !== priorState) || (localEdit && !acceptsLayout);
+  const restartDetected = layoutDisposition === 'restarted';
+  const restart = restartDetected || layoutDisposition === 'restart';
+  if (!acceptsLayout) {
+    // A stale layout write readback cannot rewind other controls either.
+    // An explicit effect/recovery read still handles its own control data.
+    next.layout = restartDetected ? JSON.parse(confirmedLayoutKey) : state.layout;
+    next.layout_receipt = state.layout_receipt;
+    next.layout_editable = restart ? false : state.layout_editable;
+  }
+  if (restartDetected) {
+    for (const pending of pendingRotations.values()) clearTimeout(pending.timer);
+    pendingRotations.clear();
+    layoutWarning.textContent = 'Aurora restarted. Showing the previous layout read-only. Reload to check the new layout before editing. Queued rotation edits were not resent.';
+  }
+  if (preserveControls) {
+    next = { ...state, layout: next.layout, layout_editable: next.layout_editable,
+      layout_receipt: next.layout_receipt };
+  }
   const effectChanged = state?.engine.effect !== next.engine.effect;
-  const layoutKey = JSON.stringify(next.layout);
+  const layoutKey = acceptsLayout ? JSON.stringify(next.layout) : confirmedLayoutKey;
   const layoutChanged = layoutKey !== confirmedLayoutKey;
   const mountsChanged = state && (next.layout.units.length !== state.layout.units.length
     || next.layout.units.some((unit, i) => unit.uid !== state.layout.units[i].uid
@@ -76,20 +100,22 @@ async function loadState(build = true, signal, { localEdit, priorState, applyIf 
       // A later frame with the same effect won't rebuild the UI.
       ui.renderEffects(state, pickEffect);
       ui.renderParams(state, changeParam);
-    } else if (priorState) {
+    } else if (priorState && !preserveControls) {
       ui.updateParams(state.engine.params);
     }
     // Any readback can discover another controller's layout. Keep the tree,
     // geometry, and inspector in agreement with the state they describe.
-    if (layoutChanged || localEdit) {
-      refreshUnitLayout(!localEdit || selectedUid === localEdit.uid || localEdit.mountChanged || mountsChanged);
+    if (restartDetected || layoutChanged || (acceptsLayout && localEdit)) {
+      refreshUnitLayout(restartDetected || !localEdit || selectedUid === localEdit.uid
+                        || localEdit.mountChanged || mountsChanged);
     }
   }
   confirmedLayoutKey = layoutKey;
-  $('#layout-warning').hidden = state.layout_editable !== false;
+  layoutWarning.hidden = state.layout_editable !== false;
   ui.setBridgeStatus(state.bridge, totalLeds());
   if (state.telemetry) ui.setTelemetry(state.telemetry);
   if (state.master) ui.updateMaster(state.master);
+  return restart ? 'restart' : layoutDisposition;
 }
 
 let presetReadGeneration = 0;
@@ -303,13 +329,19 @@ async function patchUnit(patch, uid = selectedUid) {
   const uncertain = !r || r.status >= 500;
   // A lost response does not establish whether the server applied the edit.
   // Re-read the layout instead of trusting the optimistic inspector value.
+  let layoutDisposition;
   try {
-    await loadState(false, undefined, { localEdit: { uid, mountChanged: patch.slot != null } });
+    layoutDisposition = await loadState(false, undefined, { localEdit: { uid, mountChanged: patch.slot != null } });
   } catch {
     if (r?.ok) toast('layout saved — refresh to update preview', 'info', 'layout');
     else if (r?.status === 409) toast('Fan mounts changed. Refresh the preview and retry.', 'err', 'layout');
     else toast(uncertain ? 'could not confirm layout change — refresh to verify'
                          : 'Layout not saved — refresh to update preview', 'err', 'layout');
+    return;
+  }
+  if (layoutDisposition === 'restart') {
+    toast(r?.ok ? 'layout saved — reload to verify the new layout'
+               : 'could not confirm layout change — reload to verify', r?.ok ? 'info' : 'err', 'layout');
     return;
   }
   if (r?.ok) toast('layout saved', 'ok', 'layout');

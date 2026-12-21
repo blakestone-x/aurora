@@ -11,6 +11,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from copy import deepcopy
+from uuid import uuid4
 
 import numpy as np
 
@@ -58,6 +59,8 @@ class Engine:
     def __init__(self, bridge: Bridge, layout: Layout):
         self.bridge = bridge
         self.layout = layout
+        self._layout_epoch = uuid4().hex
+        self._layout_revision = 0
         self.layout_save_cb = None            # set by server; persists layout
         self._effect: Effect = EFFECTS["wavefront"]()
         self._image_panel = EFFECTS["image"]()  # persistent: uploads survive switches
@@ -230,8 +233,15 @@ class Engine:
             self._led_ids = self.layout.all_led_ids()
 
     def layout_snapshot(self) -> dict:
+        return self.layout_readback()[0]
+
+    def layout_readback(self) -> tuple[dict, dict]:
+        """Sample the active layout and its process-local receipt together."""
         with self._lock:
-            return self.layout.to_dict()
+            return self.layout.to_dict(), {
+                "epoch": self._layout_epoch,
+                "revision": self._layout_revision,
+            }
 
     def commit_layout_patch(self, patch: dict, save: Callable[[Layout], None]) -> bool:
         """Stage an operator change; publish only after its saved file is replaced."""
@@ -247,6 +257,7 @@ class Engine:
                 self.layout.units = candidate.units
                 self._positions = positions
                 self._led_ids = led_ids
+                self._layout_revision += 1
         return True
 
     # -- telemetry ------------------------------------------------------------
@@ -365,6 +376,8 @@ class Engine:
                     self._identify_uid = None
                 self._positions = np.array(self.layout.all_led_positions())
                 self._led_ids = self.layout.all_led_ids()
+                if changed:
+                    self._layout_revision += 1
             if changed:
                 log.info("layout rebound to hardware ids (%d LEDs)", len(hw_ids))
                 if self.layout_save_cb:

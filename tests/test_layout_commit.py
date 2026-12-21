@@ -27,7 +27,10 @@ assert server.SIMULATE
 client = TestClient(server.app, raise_server_exceptions=False)
 path = server.LAYOUT_PATH
 original = path.read_bytes()
-state_before = client.get("/api/state").json()["layout"]
+initial = client.get("/api/state").json()
+state_before = initial["layout"]
+receipt_before = initial["layout_receipt"]
+assert receipt_before["epoch"] and receipt_before["revision"] == 0
 positions_before = server.engine._positions.copy()
 first, second = state_before["units"][:2]
 change = {"uid": first["uid"], "slot": second["slot"], "swapWith": second["uid"],
@@ -42,7 +45,9 @@ def fail_layout(destination, target):
 with patch.object(Path, "replace", fail_layout):
     failed = client.post("/api/layout/unit", json=change)
     assert failed.status_code >= 500, failed.text
-    current = client.get("/api/state").json()["layout"]
+    failed_state = client.get("/api/state").json()
+    current = failed_state["layout"]
+    assert failed_state["layout_receipt"] == receipt_before
     assert current == state_before, [(row["uid"], row["slot"], row["rotation_deg"]) for row in current["units"][:2]]
     assert path.read_bytes() == original
     assert (server.engine._positions == positions_before).all()
@@ -51,7 +56,10 @@ with patch.object(Path, "replace", fail_layout):
 
 retried = client.post("/api/layout/unit", json=change)
 assert retried.status_code == 200, retried.text
-current = client.get("/api/state").json()["layout"]
+retried_state = client.get("/api/state").json()
+current = retried_state["layout"]
+receipt_after = retried_state["layout_receipt"]
+assert receipt_after == {**receipt_before, "revision": 1}
 assert current == json.loads(json.dumps(server.Layout.load(path).to_dict()))
 assert current["units"][0]["slot"] == second["slot"] and current["units"][1]["slot"] == first["slot"]
 assert current["units"][0]["rotation_deg"] == 35
@@ -76,15 +84,26 @@ with client, patch.object(Path, "replace", gate_layout), ThreadPoolExecutor(2) a
     try:
         assert staged.wait(5)
         reading = tasks.submit(client.get, "/api/state")
-        assert reading.result(timeout=3).json()["layout"] == current
+        pending_state = reading.result(timeout=3).json()
+        assert pending_state["layout"] == current
+        assert pending_state["layout_receipt"] == receipt_after
         assert path.read_bytes() == confirmed
         assert (server.engine._positions == positions).all()
     finally:
         release.set()
     assert writing.result(timeout=5).is_success
-    after = client.get("/api/state").json()["layout"]
+    after_state = client.get("/api/state").json()
+    after = after_state["layout"]
+    assert after_state["layout_receipt"] == {**receipt_before, "revision": 2}
     assert after["units"][0]["slot"] == first["slot"] and after["units"][1]["slot"] == second["slot"]
     assert after == json.loads(json.dumps(server.Layout.load(path).to_dict()))
+
+# The disk geometry survives an engine restart; its revision does not.
+server.engine = server.Engine(server.bridge, server.Layout.load(path))
+restarted = client.get("/api/state").json()
+assert restarted["layout"] == after
+assert restarted["layout_receipt"]["epoch"] != receipt_before["epoch"]
+assert restarted["layout_receipt"]["revision"] == 0
 
 """], cwd=tmp_path, env={**os.environ, "AURORA_SIMULATE": "1", "PYTHONDONTWRITEBYTECODE": "1"},
         check=True, timeout=20)

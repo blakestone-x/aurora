@@ -135,12 +135,14 @@ app = FastAPI(title="Aurora", lifespan=lifespan)
 # -- REST -------------------------------------------------------------------
 @app.get("/api/state")
 def state():
+    current_layout, layout_receipt = engine.layout_readback()
     return {
         "bridge": bridge.status,
         "engine": engine.current(),
         "master": engine.master,
         "effects": catalog(),
-        "layout": engine.layout_snapshot(),
+        "layout": current_layout,
+        "layout_receipt": layout_receipt,
         "layout_editable": layout_editable,
         "telemetry": engine.telemetry(),
     }

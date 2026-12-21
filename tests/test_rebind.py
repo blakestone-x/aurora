@@ -20,7 +20,9 @@ def test_pump_first_reconnect_does_not_rewrite_identical_layout():
     engine = Engine(SimpleNamespace(led_ids=ids), layout)
     saves = []
     engine.layout_save_cb = lambda: saves.append(layout.to_dict())
+    initial = engine.layout_readback()
     engine._reconcile_with_hardware()
+    assert engine.layout_readback() == initial
     assert saves == []
     assert layout.all_led_ids() == A + B + PUMP
 
@@ -111,6 +113,8 @@ def test_rebind_defers_to_manual_persister_then_saves_the_committed_calibration(
         saves.append(layout.to_dict())
 
     engine.layout_save_cb = rebind_save
+    initial, receipt = engine.layout_readback()
+    assert receipt["revision"] == 0
     with ThreadPoolExecutor(2) as tasks:
         install = tasks.submit(engine.commit_layout_patch,
                                {"uid": "fan-0", "rotation_deg": 35}, pause_save)
@@ -118,12 +122,14 @@ def test_rebind_defers_to_manual_persister_then_saves_the_committed_calibration(
             assert staged.wait(3)
             tasks.submit(engine._reconcile_with_hardware).result(timeout=1)
             assert not saves
-            assert len(engine.layout_snapshot()["units"]) == 3
+            assert engine.layout_readback() == (initial, receipt)
         finally:
             release.set()
         assert install.result(timeout=3)
 
+    assert engine.layout_readback()[1] == {**receipt, "revision": 1}
     engine._reconcile_with_hardware()
+    assert engine.layout_readback()[1] == {**receipt, "revision": 2}
     assert len(saves) == 1
     installed = Layout.load(path)
     assert len(installed.units) == 4
