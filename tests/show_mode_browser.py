@@ -65,6 +65,17 @@ def main():
         assert posts == [], posts
         page.keyboard.press("Escape")
 
+        # A held F sends repeated keydowns. It must not silently re-enable
+        # Identify while the operator is using the wallboard.
+        page.keyboard.down("f")
+        page.keyboard.down("f")
+        page.keyboard.up("f")
+        assert page.locator("#shell").evaluate("s => s.classList.contains('show-mode')")
+        page.locator("#bridge-canvas").click(position={"x": 30, "y": 12})
+        assert posts == [], posts
+        page.keyboard.press("f")
+        assert not page.locator("#shell").evaluate("s => s.classList.contains('show-mode')")
+
         # Beginning an orbit directly over a fan must not select or identify
         # it. Return to the down point before release to catch click tests
         # that look at only the endpoints rather than the whole gesture.

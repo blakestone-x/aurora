@@ -852,7 +852,10 @@ addEventListener('keydown', (e) => {
   if (mod || e.altKey) return;
   if (e.key === '?') { e.preventDefault(); keys.open(); return; }
   const k = e.key.toLowerCase();
-  if (k === 'f') { setShowMode(!showMode); return; }
+  if (k === 'f') {
+    if (!e.repeat) setShowMode(!showMode);
+    return;
+  }
   if (e.key === 'Escape') {
     if (showMode) setShowMode(false);
     else selectUnit(null);
