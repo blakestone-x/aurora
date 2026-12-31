@@ -164,6 +164,20 @@ def main():
                               ({"uid":"fan-0","rotation_deg":15}, 200)]
         print("Reverse intent/commit order passed")
 
+        # No second layout edit: both snapshots carry revision 8, but the
+        # effect readback already confirmed Helix when the old Plasma GET lands.
+        hold("get", False)
+        nudge("fan-2")
+        caught()
+        helix = page.locator('#effects [data-name="helix"]')
+        helix.click()
+        page.wait_for_function("window.__aurora.state().engine.effect === 'helix'")
+        rotations(15, 20, 8)
+        release_saved()
+        assert page.evaluate("window.__aurora.state().engine.effect") == "helix"
+        assert helix.get_attribute("aria-pressed") == "true"
+        print("Same-revision effect preservation passed")
+
         hold("get", False)
         nudge("fan-0")
         caught()  # withhold previous-process snapshot that contains the new 20-degree draft

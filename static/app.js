@@ -100,7 +100,7 @@ async function loadState(build = true, signal, { localEdit, priorState, applyIf 
       // A later frame with the same effect won't rebuild the UI.
       ui.renderEffects(state, pickEffect);
       ui.renderParams(state, changeParam);
-    } else if (priorState && !preserveControls) {
+    } else if (priorState && !localEdit && !preserveControls) {
       ui.updateParams(state.engine.params);
     }
     // Any readback can discover another controller's layout. Keep the tree,
@@ -331,7 +331,11 @@ async function patchUnit(patch, uid = selectedUid) {
   // Re-read the layout instead of trusting the optimistic inspector value.
   let layoutDisposition;
   try {
-    layoutDisposition = await loadState(false, undefined, { localEdit: { uid, mountChanged: patch.slot != null } });
+    // An effect pick can finish during this GET without changing the layout
+    // revision. Keep its controls even when both reads report the same layout.
+    layoutDisposition = await loadState(false, undefined, {
+      priorState: state, localEdit: { uid, mountChanged: patch.slot != null },
+    });
   } catch {
     if (r?.ok) toast('layout saved — refresh to update preview', 'info', 'layout');
     else if (r?.status === 409) toast('Fan mounts changed. Refresh the preview and retry.', 'err', 'layout');
